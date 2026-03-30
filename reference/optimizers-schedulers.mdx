@@ -1,0 +1,292 @@
+---
+title: 'Optimizers and schedulers'
+description: 'Reference for all supported optimizers and learning-rate schedulers in pytorch-semseg, including warmup configuration.'
+keywords: ['optimizer', 'scheduler', 'learning rate', 'sgd', 'adam', 'poly lr', 'warmup', 'semantic segmentation']
+---
+
+pytorch-semseg wraps PyTorch's built-in optimizers and schedulers behind a simple config-driven API. You configure both in your training YAML; `get_optimizer` and `get_scheduler` read those blocks and return the appropriate PyTorch objects.
+
+---
+
+## Optimizers
+
+### get_optimizer
+
+```python
+from ptsemseg.optimizers import get_optimizer
+
+optimizer_cls = get_optimizer(cfg)
+optimizer = optimizer_cls(model.parameters(), **optimizer_params)
+```
+
+`get_optimizer` reads `cfg["training"]["optimizer"]["name"]` and returns the corresponding PyTorch optimizer **class** (not an instance). You then instantiate it yourself with `model.parameters()` and any additional hyperparameters from the same config block.
+
+When `cfg["training"]["optimizer"]` is `None`, `SGD` is returned as the default.
+
+### Supported optimizers
+
+| Config key | PyTorch class | Notes |
+|---|---|---|
+| `sgd` | `torch.optim.SGD` | Default when optimizer is not set |
+| `adam` | `torch.optim.Adam` | Adaptive learning rates per parameter |
+| `adamax` | `torch.optim.Adamax` | Adam with infinity norm |
+| `asgd` | `torch.optim.ASGD` | Averaged SGD |
+| `adadelta` | `torch.optim.Adadelta` | No manual learning rate required |
+| `adagrad` | `torch.optim.Adagrad` | Accumulates squared gradients |
+| `rmsprop` | `torch.optim.RMSprop` | Divides gradients by running average |
+
+### Config examples
+
+<Tabs>
+  <Tab title="SGD">
+    ```yaml
+    training:
+      optimizer:
+        name: sgd
+        lr: 1.0e-4
+        momentum: 0.9
+        weight_decay: 5.0e-4
+    ```
+  </Tab>
+  <Tab title="Adam">
+    ```yaml
+    training:
+      optimizer:
+        name: adam
+        lr: 1.0e-4
+        weight_decay: 5.0e-4
+    ```
+  </Tab>
+  <Tab title="Adamax">
+    ```yaml
+    training:
+      optimizer:
+        name: adamax
+        lr: 2.0e-3
+    ```
+  </Tab>
+  <Tab title="ASGD">
+    ```yaml
+    training:
+      optimizer:
+        name: asgd
+        lr: 1.0e-2
+    ```
+  </Tab>
+  <Tab title="Adadelta">
+    ```yaml
+    training:
+      optimizer:
+        name: adadelta
+        rho: 0.9
+    ```
+  </Tab>
+  <Tab title="Adagrad">
+    ```yaml
+    training:
+      optimizer:
+        name: adagrad
+        lr: 1.0e-2
+    ```
+  </Tab>
+  <Tab title="RMSprop">
+    ```yaml
+    training:
+      optimizer:
+        name: rmsprop
+        lr: 1.0e-4
+        momentum: 0.9
+    ```
+  </Tab>
+</Tabs>
+
+---
+
+## Learning-rate schedulers
+
+### get_scheduler
+
+```python
+from ptsemseg.schedulers import get_scheduler
+
+scheduler = get_scheduler(optimizer, cfg["training"]["lr_schedule"])
+```
+
+`get_scheduler` reads `cfg["training"]["lr_schedule"]` and returns a configured scheduler instance. When `lr_schedule` is `None` or absent, it returns a `ConstantLR` that keeps the initial learning rate fixed for the entire run.
+
+`get_scheduler` also detects the optional warmup keys (`warmup_iters`, `warmup_mode`, `warmup_factor`) in the schedule block. When any of those keys are present it wraps the base scheduler in a `WarmUpLR`.
+
+### Supported schedulers
+
+| Config key | Class | Source |
+|---|---|---|
+| `constant_lr` | `ConstantLR` | ptsemseg built-in |
+| `poly_lr` | `PolynomialLR` | ptsemseg built-in |
+| `multi_step` | `MultiStepLR` | `torch.optim.lr_scheduler` |
+| `cosine_annealing` | `CosineAnnealingLR` | `torch.optim.lr_scheduler` |
+| `exp_lr` | `ExponentialLR` | `torch.optim.lr_scheduler` |
+
+---
+
+## Scheduler reference
+
+### constant_lr
+
+Keeps the learning rate at its initial value for the entire training run. This is also the default when no `lr_schedule` block is present.
+
+```python
+class ConstantLR(_LRScheduler):
+    def __init__(self, optimizer, last_epoch=-1)
+```
+
+**Config:**
+```yaml
+training:
+  lr_schedule:
+    name: constant_lr
+```
+
+---
+
+### poly_lr
+
+Decays the learning rate using a polynomial schedule:
+
+```
+lr = base_lr * (1 - epoch / max_iter) ^ gamma
+```
+
+The decay is applied every `decay_iter` iterations.
+
+```python
+class PolynomialLR(_LRScheduler):
+    def __init__(self, optimizer, max_iter, decay_iter=1, gamma=0.9, last_epoch=-1)
+```
+
+**Config:**
+```yaml
+training:
+  lr_schedule:
+    name: poly_lr
+    max_iter: 85000
+    decay_iter: 1
+    gamma: 0.9
+```
+
+---
+
+### multi_step
+
+Multiplies the learning rate by `gamma` at each milestone epoch. This is `torch.optim.lr_scheduler.MultiStepLR`.
+
+**Config:**
+```yaml
+training:
+  lr_schedule:
+    name: multi_step
+    milestones: [30000, 60000]
+    gamma: 0.1
+```
+
+---
+
+### cosine_annealing
+
+Applies a cosine annealing schedule between the initial learning rate and `eta_min`. This is `torch.optim.lr_scheduler.CosineAnnealingLR`.
+
+**Config:**
+```yaml
+training:
+  lr_schedule:
+    name: cosine_annealing
+    T_max: 85000
+    eta_min: 1.0e-6
+```
+
+---
+
+### exp_lr
+
+Multiplies the learning rate by `gamma` at every epoch. This is `torch.optim.lr_scheduler.ExponentialLR`.
+
+**Config:**
+```yaml
+training:
+  lr_schedule:
+    name: exp_lr
+    gamma: 0.95
+```
+
+---
+
+## Warmup
+
+Any scheduler can be wrapped with a linear or constant learning-rate warmup by adding warmup keys to the `lr_schedule` block. `get_scheduler` detects these keys, strips them from the scheduler arguments, and wraps the base scheduler in `WarmUpLR`.
+
+```python
+class WarmUpLR(_LRScheduler):
+    def __init__(self, optimizer, scheduler, mode="linear", warmup_iters=100, gamma=0.2, last_epoch=-1)
+```
+
+During the first `warmup_iters` steps the learning rate is scaled by a factor that grows from `gamma` to `1.0` (linear mode) or held at `gamma` (constant mode). After warmup, `WarmUpLR` delegates directly to the wrapped base scheduler.
+
+### Warmup parameters
+
+<ParamField path="warmup_iters" type="integer" default="100">
+  Number of iterations over which to ramp up the learning rate. Set this key in your `lr_schedule` block to enable warmup.
+</ParamField>
+
+<ParamField path="warmup_mode" type="string" default="linear">
+  Warmup interpolation mode. Use `"linear"` to ramp from `gamma` to `1.0`, or `"constant"` to hold the learning rate at `base_lr * gamma` for the entire warmup period.
+</ParamField>
+
+<ParamField path="warmup_factor" type="number" default="0.2">
+  Scale factor applied to the base learning rate at the start of warmup (i.e., at iteration 0). Must be in `(0, 1]`.
+</ParamField>
+
+### Warmup config example
+
+```yaml
+training:
+  lr_schedule:
+    name: poly_lr
+    max_iter: 85000
+    gamma: 0.9
+    warmup_iters: 1000
+    warmup_mode: linear
+    warmup_factor: 0.1
+```
+
+<Tip>
+  Warmup is especially useful with large batch sizes or adaptive optimizers where large gradient updates in early iterations can destabilise training.
+</Tip>
+
+---
+
+## Wiring everything together
+
+The following snippet shows how `get_optimizer` and `get_scheduler` are used in a complete training setup, matching the pattern in `train.py`:
+
+```python
+from ptsemseg.optimizers import get_optimizer
+from ptsemseg.schedulers import get_scheduler
+
+# Build optimizer from config
+optimizer_cls = get_optimizer(cfg)
+optimizer_params = {
+    k: v for k, v in cfg["training"]["optimizer"].items() if k != "name"
+}
+optimizer = optimizer_cls(model.parameters(), **optimizer_params)
+
+# Build scheduler (with optional warmup) from config
+scheduler = get_scheduler(optimizer, cfg["training"]["lr_schedule"])
+
+# Training loop
+for images, labels in trainloader:
+    scheduler.step()
+    optimizer.zero_grad()
+    outputs = model(images)
+    loss = loss_fn(input=outputs, target=labels)
+    loss.backward()
+    optimizer.step()
+```

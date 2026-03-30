@@ -1,0 +1,191 @@
+---
+title: 'Training'
+description: 'How to launch a training run, understand the training loop, monitor progress with TensorBoard, and resume from a checkpoint.'
+keywords: ['training', 'train.py', 'tensorboard', 'checkpoint', 'pytorch-semseg', 'loss', 'metrics']
+---
+
+## Overview
+
+You train a model by running `train.py` with a YAML configuration file. The script handles device setup, data loading, augmentation, the optimizer and learning rate schedule, periodic validation, TensorBoard logging, and checkpoint saving — all driven by the single config file you provide.
+
+## Training command
+
+```bash
+python train.py --config configs/fcn8s_pascal.yml
+```
+
+The `--config` flag accepts any path to a valid YAML configuration file. It defaults to `configs/fcn8s_pascal.yml` when omitted.
+
+<Note>
+  See the [Configuration guide](/guides/configuration) for the full schema of the YAML file.
+</Note>
+
+## Training workflow
+
+<Steps>
+  <Step title="Prepare your configuration file">
+    Create or edit a YAML config that specifies your model architecture, dataset path, training hyperparameters, optimizer, and loss function. At minimum, set `data.path` to point at your dataset on disk.
+
+    ```yaml
+    model:
+        arch: frrnB
+    data:
+        dataset: cityscapes
+        train_split: train
+        val_split: val
+        img_rows: 512
+        img_cols: 1024
+        path: /data/cityscapes/
+    training:
+        train_iters: 85000
+        batch_size: 2
+        val_interval: 500
+        print_interval: 25
+        optimizer:
+            name: sgd
+            lr: 1.0e-4
+            momentum: 0.99
+            weight_decay: 0.0005
+        loss:
+            name: cross_entropy
+        lr_schedule:
+        resume: null
+    ```
+  </Step>
+
+  <Step title="Launch training">
+    Run `train.py` with your config file:
+
+    ```bash
+    python train.py --config configs/frrnB_cityscapes.yml
+    ```
+
+    On startup, the script:
+
+    - Seeds `torch`, `numpy`, and Python's `random` module with the value of `seed` in your config (default `1337`) for reproducibility.
+    - Detects and uses CUDA if available, otherwise falls back to CPU.
+    - Wraps the model in `torch.nn.DataParallel` across all available GPUs.
+    - Creates a unique run directory under `runs/<config_name>/<run_id>/` and copies the config file into it.
+    - Initializes a TensorBoardX `SummaryWriter` pointing at that run directory.
+    - Prints the run directory path so you can locate logs and checkpoints:
+
+    ```
+    RUNDIR: runs/frrnB_cityscapes/42731
+    ```
+  </Step>
+
+  <Step title="Monitor training progress">
+    Every `print_interval` iterations, the trainer prints a progress line and writes the training loss to TensorBoard:
+
+    ```
+    Iter [1000/85000]  Loss: 0.4821  Time/Image: 0.0312
+    ```
+
+    The format is:
+
+    | Field | Description |
+    |---|---|
+    | `Iter [current/total]` | Current iteration out of the total configured iterations |
+    | `Loss` | Cross-entropy (or other configured loss) for the current batch |
+    | `Time/Image` | Average wall-clock time per image in seconds |
+
+    Launch TensorBoard to visualize logged scalars in real time:
+
+    ```bash
+    tensorboard --logdir runs/
+    ```
+
+    The following scalars are logged under the TensorBoard run directory:
+
+    | Tag | Logged every |
+    |---|---|
+    | `loss/train_loss` | `print_interval` iterations |
+    | `loss/val_loss` | `val_interval` iterations |
+    | `val_metrics/Overall Acc` | `val_interval` iterations |
+    | `val_metrics/Mean Acc` | `val_interval` iterations |
+    | `val_metrics/FreqW Acc` | `val_interval` iterations |
+    | `val_metrics/Mean IoU` | `val_interval` iterations |
+    | `val_metrics/cls_<class_id>` | `val_interval` iterations |
+  </Step>
+
+  <Step title="Understand validation and checkpointing">
+    Every `val_interval` iterations (and at the very last iteration), the trainer switches the model to `eval` mode and runs inference over the full validation split.
+
+    After each validation pass, it prints and logs all evaluation metrics:
+
+    ```
+    Overall Acc:    0.9341
+    Mean Acc:       0.8127
+    FreqW Acc:      0.8803
+    Mean IoU:       0.7214
+    ```
+
+    If the new `Mean IoU` exceeds the best seen so far, the trainer saves a checkpoint to:
+
+    ```
+    runs/<config_name>/<run_id>/<arch>_<dataset>_best_model.pkl
+    ```
+
+    For example:
+
+    ```
+    runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl
+    ```
+
+    The checkpoint file contains:
+
+    ```python
+    {
+        "epoch": <iteration_number>,
+        "model_state": model.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "scheduler_state": scheduler.state_dict(),
+        "best_iou": <best_mean_iou>
+    }
+    ```
+
+    <Note>
+      Only the single best checkpoint is retained. Each time validation improves Mean IoU, the previous best file is overwritten.
+    </Note>
+  </Step>
+
+  <Step title="Resume training from a checkpoint">
+    To continue a previous run, set `training.resume` in your config to the path of the saved checkpoint:
+
+    ```yaml
+    training:
+        resume: runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl
+    ```
+
+    On startup, the trainer will:
+
+    1. Load model weights, optimizer state, and scheduler state from the checkpoint.
+    2. Continue the iteration counter from the saved value.
+
+    Then re-run the same command:
+
+    ```bash
+    python train.py --config configs/frrnB_cityscapes.yml
+    ```
+
+    A log message confirms the resume:
+
+    ```
+    Loaded checkpoint 'runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl' (iter 42000)
+    ```
+
+    <Warning>
+      If the path in `training.resume` does not exist, training starts from scratch. A warning is logged but no error is raised.
+    </Warning>
+  </Step>
+</Steps>
+
+## Tips
+
+<Tip>
+  Use a large `n_workers` value (e.g., `16` or `32`) to keep GPUs saturated. Start lower if you hit memory issues.
+</Tip>
+
+<Tip>
+  Set `val_interval` to a multiple of `print_interval` so that loss logs and validation results align cleanly in TensorBoard.
+</Tip>

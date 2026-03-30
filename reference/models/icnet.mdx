@@ -1,0 +1,145 @@
+---
+title: "ICNet"
+description: "Image Cascade Network for real-time semantic segmentation, using three parallel branches at different resolutions fused by cascade feature fusion units."
+---
+
+ICNet achieves fast inference by processing the input image at three scales simultaneously. A low-resolution branch runs a full PSPNet-style encoder, a medium-resolution branch runs a partial encoder, and a high-resolution branch uses only three conv layers. Cascade Feature Fusion (CFF) units merge adjacent branches progressively from low to high resolution.
+
+**Paper:** [ICNet for Real-Time Semantic Segmentation on High-Resolution Images](https://arxiv.org/abs/1704.08545) — Zhao et al., ECCV 2018
+
+## Architecture
+
+<Steps>
+  <Step title="Sub4 branch (low resolution)">
+    The input is downsampled to 1/2 with bilinear interpolation, then passed through three `conv+BN+ReLU` layers, a max pool, and five `residualBlockPSP` groups (including dilated blocks). A `pyramidPooling` module and a final 1×1 `conv+BN+ReLU` (`conv5_4_k1`) produce the lowest-resolution features.
+  </Step>
+  <Step title="Sub2 branch (medium resolution)">
+    The same three initial conv layers are shared with the sub4 branch. After `res_block3_conv`, the medium-resolution path diverges.
+  </Step>
+  <Step title="Sub1 branch (high resolution)">
+    The original full-resolution input passes through three stride-2 `conv+BN+ReLU` layers (`convbnrelu1_sub1`, `convbnrelu2_sub1`, `convbnrelu3_sub1`).
+  </Step>
+  <Step title="Cascade Feature Fusion">
+    Two CFF units fuse adjacent branches:
+    - `cff_sub24` fuses sub4 into sub2
+    - `cff_sub12` fuses the sub24 result into sub1
+
+    Each CFF unit produces auxiliary classification logits used as extra supervision during training.
+  </Step>
+  <Step title="Output">
+    During training, the forward pass returns `(sub124_cls, sub24_cls, sub4_cls)` — one main and two auxiliary outputs used by `multi_scale_cross_entropy2d`. During evaluation, only `sub124_cls` is returned, upsampled 4× to the input resolution.
+  </Step>
+</Steps>
+
+## Variants
+
+| `arch` key  | Typical `is_batchnorm` | Description                                          |
+| ----------- | ---------------------- | ---------------------------------------------------- |
+| `icnet`     | `False`                | ICNet without batch normalization (as in original paper) |
+| `icnetBN`   | `True`                 | ICNet with batch normalization in all conv blocks     |
+
+Both arch keys map to the same `icnet` class. The constructor default for `is_batchnorm` is `True`, so explicitly pass `is_batchnorm=False` when using the `icnet` arch key for the non-BN variant.
+
+## Preset version
+
+| `version`      | `n_classes` | `input_size`     | `block_config`  |
+| -------------- | ----------- | ---------------- | --------------- |
+| `"cityscapes"` | 19          | (1025, 2049)     | [3, 4, 6, 3]    |
+
+## Constructor signature
+
+```python
+class icnet(
+    n_classes=19,
+    block_config=[3, 4, 6, 3],
+    input_size=(1025, 2049),
+    version=None,
+    is_batchnorm=True,
+)
+```
+
+## Parameters
+
+<ParamField path="n_classes" type="int" default="19">
+  Number of output segmentation classes. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="block_config" type="list[int]" default="[3, 4, 6, 3]">
+  Number of residual blocks for the four encoder groups. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="input_size" type="tuple[int, int]" default="(1025, 2049)">
+  Expected spatial input dimensions `(H, W)`. Used by `tile_predict()`. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="version" type="str | None" default="None">
+  Named preset. Only `"cityscapes"` is currently defined. When set, `n_classes`, `input_size`, and `block_config` are loaded from the preset.
+</ParamField>
+
+<ParamField path="is_batchnorm" type="bool" default="True">
+  When `True`, all `conv2DBatchNormRelu` and `residualBlockPSP` blocks include `BatchNorm2d`. Set to `False` for the non-BN variant (`icnet`); set to `True` for the BN variant (`icnetBN`).
+</ParamField>
+
+## Config snippet
+
+```yaml
+# ICNet (no batch norm)
+model:
+  arch: icnet
+  version: cityscapes
+  is_batchnorm: false
+```
+
+```yaml
+# ICNetBN (with batch norm)
+model:
+  arch: icnetBN
+  version: cityscapes
+  is_batchnorm: true
+```
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+# ICNet without batch norm
+model = get_model(
+    {"arch": "icnet", "version": "cityscapes", "is_batchnorm": False},
+    n_classes=19,
+)
+
+# ICNetBN with batch norm
+model = get_model(
+    {"arch": "icnetBN", "version": "cityscapes", "is_batchnorm": True},
+    n_classes=19,
+)
+
+model.cuda().eval()
+```
+
+### Directly
+
+```python
+from ptsemseg.models.icnet import icnet
+
+model = icnet(
+    n_classes=19,
+    block_config=[3, 4, 6, 3],
+    input_size=(1025, 2049),
+    version="cityscapes",
+    is_batchnorm=False,
+)
+model.load_pretrained_model("path/to/icnet_cityscapes_train_30k.caffemodel")
+model.cuda().eval()
+```
+
+<Warning>
+ICNet is designed for the Cityscapes dataset at (1025, 2049) resolution. Running at significantly different resolutions without retraining may degrade accuracy.
+</Warning>
+
+<Tip>
+Use `tile_predict(imgs)` for inference on images larger than `input_size`. The method computes adaptive strides and optionally averages predictions with a horizontally flipped copy of each tile.
+</Tip>

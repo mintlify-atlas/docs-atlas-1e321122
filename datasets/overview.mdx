@@ -1,0 +1,88 @@
+---
+title: 'Datasets overview'
+description: 'A summary of all datasets supported by pytorch-semseg, how they are loaded, and where to find setup instructions.'
+keywords: ['datasets', 'semantic segmentation', 'dataloader', 'pascal voc', 'camvid', 'cityscapes', 'ade20k', 'nyuv2', 'sunrgbd', 'mapillary vistas']
+---
+
+pytorch-semseg includes ready-to-use data loaders for eight popular semantic segmentation benchmarks. Each loader implements the PyTorch `Dataset` interface and handles image loading, label encoding, and optional augmentation for its dataset.
+
+## Supported datasets
+
+| Dataset | Config key | Classes | Description |
+|---|---|---|---|
+| Pascal VOC 2012 | `pascal` | 21 | 20 object categories + background, with optional SBD augmentation up to 8 829 training images |
+| CamVid | `camvid` | 12 | Urban driving scenes captured from a moving vehicle, with pixel-level annotations |
+| ADE20K | `ade20k` | 150 | Broad scene understanding benchmark covering indoor and outdoor environments |
+| MIT Scene Parsing | `mit_sceneparsing_benchmark` | 151 | ADE20K-derived challenge data; class 0 is reserved for "other" |
+| Cityscapes | `cityscapes` | 19 | High-resolution street-scene imagery from 50 European cities |
+| NYUDv2 | `nyuv2` | 14 | Indoor RGB-D dataset with 13 semantic classes plus background |
+| SUN-RGBD | `sunrgbd` | 38 | RGB-D dataset covering 10 categories of indoor scenes |
+| Mapillary Vistas | `vistas` | 65 | Crowd-sourced street-level imagery with rich class taxonomy defined in a `config.json` |
+
+## How `get_loader()` works
+
+The `get_loader()` function in `ptsemseg/loader/__init__.py` is the single entry point for selecting a dataset loader. You pass it the string config key and it returns the corresponding loader class, which you then instantiate with your data path and other arguments.
+
+```python
+from ptsemseg.loader import get_loader
+
+LoaderClass = get_loader("cityscapes")   # returns cityscapesLoader
+dataset = LoaderClass(
+    root="/path/to/cityscapes",
+    split="train",
+    is_transform=True,
+    img_size=(512, 1024),
+)
+```
+
+Internally, `get_loader()` maps each config key to its loader class:
+
+| Config key | Loader class |
+|---|---|
+| `pascal` | `pascalVOCLoader` |
+| `camvid` | `camvidLoader` |
+| `ade20k` | `ADE20KLoader` |
+| `mit_sceneparsing_benchmark` | `MITSceneParsingBenchmarkLoader` |
+| `cityscapes` | `cityscapesLoader` |
+| `nyuv2` | `NYUv2Loader` |
+| `sunrgbd` | `SUNRGBDLoader` |
+| `vistas` | `mapillaryVistasLoader` |
+
+The config key you use here must match the value you set in the `data.dataset` field of your `config.yaml`.
+
+<Note>
+Passing an unrecognised key raises a `KeyError`. Use one of the eight keys listed above.
+</Note>
+
+## Dataset cards
+
+<CardGroup cols={2}>
+  <Card title="Pascal VOC" icon="image" href="/datasets/setup">
+    21 classes. Supports SBD augmentation to reach 8 829 training images. Requires a separate `sbd_path` config key.
+  </Card>
+  <Card title="CamVid" icon="car" href="/datasets/setup">
+    12 classes. Urban driving video frames with split folders (`train/`, `val/`, `test/`) and matching annotation folders.
+  </Card>
+  <Card title="ADE20K" icon="building" href="/datasets/setup">
+    150 classes. Images organised under `images/training/` and `images/validation/` with co-located `_seg.png` annotations.
+  </Card>
+  <Card title="MIT Scene Parsing" icon="map" href="/datasets/setup">
+    151 classes. Uses the ADEChallengeData2016 archive. Images and annotations live under `images/` and `annotations/` sub-directories.
+  </Card>
+  <Card title="Cityscapes" icon="traffic-cone" href="/datasets/setup">
+    19 classes. Expects the standard Cityscapes layout with `leftImg8bit/` and `gtFine/` directories.
+  </Card>
+  <Card title="NYUDv2" icon="layers" href="/datasets/setup">
+    14 classes. RGB images in `train/` and `test/` folders; annotations in matching `train_annot/` and `test_annot/` folders.
+  </Card>
+  <Card title="SUN-RGBD" icon="sun" href="/datasets/setup">
+    38 classes. RGB images in `train/`/`test/`; annotations under `annotations/train/` and `annotations/test/`.
+  </Card>
+  <Card title="Mapillary Vistas" icon="globe" href="/datasets/setup">
+    65 classes defined in a bundled `config.json`. Images and labels organised by split under `training/` and `validation/`.
+  </Card>
+</CardGroup>
+
+## Next steps
+
+See [Dataset setup](/datasets/setup) for download links, directory structures, and the `config.yaml` snippet for each dataset.

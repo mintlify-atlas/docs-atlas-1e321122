@@ -1,0 +1,112 @@
+---
+title: "FCN"
+description: "Fully Convolutional Networks for semantic segmentation with three stride variants — fcn8s, fcn16s, and fcn32s — built on a VGG16 backbone."
+---
+
+Fully Convolutional Networks (FCN) replace the fully connected layers of a classification network with convolutional layers, enabling dense per-pixel predictions at arbitrary input resolutions. pytorch-semseg provides three variants that differ in how early skip connections are fused during upsampling.
+
+**Paper:** [Fully Convolutional Models for Semantic Segmentation](https://arxiv.org/abs/1411.4038) — Long, Shelhamer & Darrell, CVPR 2015
+
+## Architecture
+
+All three variants share the same five convolutional blocks derived from VGG16 (`conv_block1` through `conv_block5`) followed by a three-layer fully convolutional classifier head (`Conv2d(512→4096)`, `Conv2d(4096→4096)`, `Conv2d(4096→n_classes)`). They differ in the upsampling path:
+
+| Variant  | Upsampling strategy                                                                    |
+| -------- | -------------------------------------------------------------------------------------- |
+| `fcn32s` | Single 32× upsample directly from the classifier output                                |
+| `fcn16s` | 2× upsample fused with pool4 skip (`score_pool4`), then 16× upsample to input size    |
+| `fcn8s`  | 2× upsample fused with pool4, another 2× fused with pool3 (`score_pool3`), then 8× upsample |
+
+`fcn8s` optionally uses learned bilinear upsampling (`ConvTranspose2d`) when `learned_billinear=True`.
+
+<Note>
+All three classes expose an `init_vgg16_params(vgg16)` method. `get_model()` calls this automatically, loading pretrained ImageNet weights into the five convolutional blocks and the first two fully connected layers of the classifier.
+</Note>
+
+## Constructor signatures
+
+### `fcn32s`
+
+```python
+class fcn32s(n_classes=21, learned_billinear=False)
+```
+
+### `fcn16s`
+
+```python
+class fcn16s(n_classes=21, learned_billinear=False)
+```
+
+### `fcn8s`
+
+```python
+class fcn8s(n_classes=21, learned_billinear=True)
+```
+
+## Parameters
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes. Controls the depth of the final `Conv2d` in the classifier head.
+</ParamField>
+
+<ParamField path="learned_billinear" type="bool" default="False (fcn32s/fcn16s), True (fcn8s)">
+  When `True`, the model uses `ConvTranspose2d` layers (`upscore2`, `upscore4`, `upscore8`) for upsampling instead of `F.upsample`. Bilinear upsampling weights are initialized with `get_upsampling_weight`. Only meaningful for `fcn8s`.
+</ParamField>
+
+## `init_vgg16_params()`
+
+```python
+model.init_vgg16_params(vgg16, copy_fc8=True)
+```
+
+Copies weights from a pretrained `torchvision` VGG16 model into the five convolutional blocks and the first two fully connected layers (indices 0 and 3) of the classifier. When `copy_fc8=True`, the final 1000-class linear layer is also copied and truncated to `n_classes`.
+
+`get_model()` calls this for you when the arch key is `fcn8s`, `fcn16s`, or `fcn32s`.
+
+## Config snippet
+
+```yaml
+model:
+  arch: fcn8s   # or fcn16s / fcn32s
+```
+
+Pass extra constructor arguments alongside `arch`:
+
+```yaml
+model:
+  arch: fcn8s
+  learned_billinear: true
+```
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+# fcn8s with default learned bilinear upsampling, 21 classes
+model = get_model({"arch": "fcn8s"}, n_classes=21)
+
+# fcn16s for a 19-class dataset
+model = get_model({"arch": "fcn16s"}, n_classes=19)
+
+# fcn32s, disable learned bilinear (uses F.upsample)
+model = get_model({"arch": "fcn32s", "learned_billinear": False}, n_classes=21)
+```
+
+### Directly
+
+```python
+import torchvision.models as models
+from ptsemseg.models.fcn import fcn8s
+
+model = fcn8s(n_classes=21, learned_billinear=True)
+vgg16 = models.vgg16(pretrained=True)
+model.init_vgg16_params(vgg16)
+model.cuda().train()
+```
+
+<Tip>
+`fcn8s` is the strongest of the three variants. Use `fcn16s` or `fcn32s` for faster training or as an ablation baseline.
+</Tip>

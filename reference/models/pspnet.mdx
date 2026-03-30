@@ -1,0 +1,141 @@
+---
+title: "PSPNet"
+description: "Pyramid Scene Parsing Network with a dilated ResNet encoder and pyramid pooling module for global context aggregation."
+---
+
+PSPNet captures multi-scale contextual information by pooling features at four different scales and concatenating them back into the feature map. The encoder is a dilated ResNet with no stride reduction in the last two block groups, preserving spatial resolution while expanding the receptive field.
+
+**Paper:** [Pyramid Scene Parsing Network](https://arxiv.org/abs/1612.01105) — Zhao et al., CVPR 2017
+
+## Architecture
+
+<Steps>
+  <Step title="Initial conv layers">
+    Three consecutive `Conv+BN+ReLU` layers (`convbnrelu1_1`, `convbnrelu1_2`, `convbnrelu1_3`) reduce the input from H×W to H/4×W/4, followed by a 3×3 max pool to H/8×W/8.
+  </Step>
+  <Step title="Residual encoder">
+    Four `residualBlockPSP` groups:
+
+    | Block        | Depth | Stride | Dilation | Output channels |
+    | ------------ | ----- | ------ | -------- | --------------- |
+    | `res_block2` | configurable | 1 | 1 | 256 |
+    | `res_block3` | configurable | 2 | 1 | 512 |
+    | `res_block4` | configurable | 1 | 2 | 1024 |
+    | `res_block5` | configurable | 1 | 4 | 2048 |
+
+    An auxiliary classifier branch (`convbnrelu4_aux` → `aux_cls`) branches off after `res_block4` during training.
+  </Step>
+  <Step title="Pyramid Pooling Module">
+    `pyramidPooling(2048, [6, 3, 2, 1])` pools at bin sizes 6, 3, 2, and 1, applies 1×1 convolutions to each, and concatenates everything back to produce 4096 channels.
+  </Step>
+  <Step title="Final classification">
+    A `Conv+BN+ReLU` layer reduces 4096 → 512, followed by `Dropout2d(p=0.1)` and a 1×1 `Conv2d(512 → n_classes)`. Output is bilinearly interpolated to the input resolution.
+  </Step>
+</Steps>
+
+During training, the forward pass returns `(main_output, auxiliary_output)`. During evaluation it returns only `main_output`.
+
+## Preset versions
+
+pytorch-semseg ships three named configurations:
+
+| `version`      | `n_classes` | `input_size`   | `block_config`     |
+| -------------- | ----------- | -------------- | ------------------ |
+| `"pascal"`     | 21          | (473, 473)     | [3, 4, 23, 3]      |
+| `"cityscapes"` | 19          | (713, 713)     | [3, 4, 23, 3]      |
+| `"ade20k"`     | 150         | (473, 473)     | [3, 4, 6, 3]       |
+
+When you pass `version`, the constructor overrides `n_classes`, `input_size`, and `block_config` with the preset values.
+
+## Constructor signature
+
+```python
+class pspnet(
+    n_classes=21,
+    block_config=[3, 4, 23, 3],
+    input_size=(473, 473),
+    version=None,
+)
+```
+
+## Parameters
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="block_config" type="list[int]" default="[3, 4, 23, 3]">
+  Number of residual blocks in each of the four encoder groups. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="input_size" type="tuple[int, int]" default="(473, 473)">
+  Spatial dimensions `(H, W)` of the model input. Used by `tile_predict()` to compute tiling strides. Overridden when `version` is set.
+</ParamField>
+
+<ParamField path="version" type="str | None" default="None">
+  Named preset: `"pascal"`, `"cityscapes"`, or `"ade20k"`. When provided, `n_classes`, `input_size`, and `block_config` are loaded from the preset and any manually provided values are ignored.
+</ParamField>
+
+## Config snippet
+
+```yaml
+model:
+  arch: pspnet
+  version: cityscapes
+```
+
+Custom configuration without a preset:
+
+```yaml
+model:
+  arch: pspnet
+  n_classes: 12
+  block_config: [3, 4, 6, 3]
+  input_size: [473, 473]
+```
+
+## Usage examples
+
+### Via `get_model()` with a preset
+
+```python
+from ptsemseg.models import get_model
+
+model = get_model({"arch": "pspnet", "version": "cityscapes"}, n_classes=19)
+model.cuda().eval()
+```
+
+### Via `get_model()` with custom settings
+
+```python
+from ptsemseg.models import get_model
+
+model = get_model(
+    {
+        "arch": "pspnet",
+        "block_config": [3, 4, 6, 3],
+        "input_size": (473, 473),
+    },
+    n_classes=12,
+)
+```
+
+### Directly
+
+```python
+from ptsemseg.models.pspnet import pspnet
+
+model = pspnet(n_classes=21, block_config=[3, 4, 23, 3], input_size=(473, 473))
+model.cuda().train()
+```
+
+### Loading pretrained Caffe weights
+
+```python
+model = pspnet(version="cityscapes")
+model.load_pretrained_model("path/to/pspnet101_cityscapes.caffemodel")
+```
+
+<Warning>
+PSPNet requires pretrained weights from the original Caffe model to reach reported benchmark accuracy. Training from scratch on small datasets is unlikely to converge to competitive results.
+</Warning>

@@ -1,0 +1,219 @@
+---
+title: 'Metrics'
+description: 'Reference for runningScore and averageMeter — the two metric utilities used for evaluating segmentation models in pytorch-semseg.'
+keywords: ['metrics', 'IoU', 'mean IoU', 'accuracy', 'confusion matrix', 'running score', 'average meter']
+---
+
+pytorch-semseg provides two metric classes: `runningScore` accumulates pixel-level segmentation statistics across batches and computes standard evaluation metrics at the end of a validation pass; `averageMeter` tracks a running mean of scalar values such as loss or iteration time.
+
+```python
+from ptsemseg.metrics import runningScore, averageMeter
+```
+
+---
+
+## runningScore
+
+Accumulates a confusion matrix over multiple batches and computes overall accuracy, mean accuracy, frequency-weighted accuracy, mean IoU, and per-class IoU.
+
+```python
+class runningScore:
+    def __init__(self, n_classes)
+```
+
+### Constructor
+
+<ParamField path="n_classes" type="integer" required>
+  Total number of semantic classes in the dataset. A `(n_classes, n_classes)` confusion matrix is initialised to zeros.
+</ParamField>
+
+---
+
+### update
+
+Adds one batch of predictions to the confusion matrix.
+
+```python
+def update(self, label_trues, label_preds)
+```
+
+<ParamField path="label_trues" type="numpy.ndarray" required>
+  Ground-truth label maps. Shape `(N, H, W)` with integer class indices. Pixels with value `< 0` are excluded from the histogram.
+</ParamField>
+
+<ParamField path="label_preds" type="numpy.ndarray" required>
+  Predicted label maps of the same shape `(N, H, W)`.
+</ParamField>
+
+```python
+pred = outputs.data.max(1)[1].cpu().numpy()   # (N, H, W)
+gt   = labels_val.data.cpu().numpy()           # (N, H, W)
+
+running_metrics_val.update(gt, pred)
+```
+
+---
+
+### get_scores
+
+Computes and returns all metrics from the accumulated confusion matrix.
+
+```python
+def get_scores(self) -> (dict, dict)
+```
+
+Returns a tuple `(score, cls_iu)`:
+
+- **`score`** — a dict with four aggregate metrics:
+
+| Key | Description |
+|---|---|
+| `"Overall Acc: \t"` | Ratio of correctly classified pixels to total pixels |
+| `"Mean Acc : \t"` | Mean per-class pixel accuracy (ignores classes with no ground-truth pixels) |
+| `"FreqW Acc : \t"` | Frequency-weighted IoU: each class's IoU weighted by how often it appears |
+| `"Mean IoU : \t"` | Mean Intersection over Union across all classes (primary metric) |
+
+- **`cls_iu`** — a dict mapping each class index (integer) to its IoU value.
+
+```python
+score, class_iou = running_metrics_val.get_scores()
+
+# Print aggregate metrics
+for k, v in score.items():
+    print(k, v)
+
+# Print per-class IoU
+for cls_idx, iou in class_iou.items():
+    print(f"Class {cls_idx}: {iou:.4f}")
+```
+
+<Note>
+  The dict keys in `score` include trailing whitespace and tab characters (e.g., `"Mean IoU : \t"`). Use exact key strings when accessing values programmatically, as in the `train.py` checkpoint logic: `score["Mean IoU : \t"]`.
+</Note>
+
+---
+
+### reset
+
+Zeros the confusion matrix. Call this at the beginning of each validation pass.
+
+```python
+def reset(self)
+```
+
+```python
+running_metrics_val.reset()
+```
+
+---
+
+## averageMeter
+
+Computes and stores the running mean of a scalar value. Use it to track loss, iteration time, or any per-step scalar that you want to average over an interval.
+
+```python
+class averageMeter:
+    def __init__(self)
+```
+
+The constructor calls `reset()` immediately, so the meter is ready to use after instantiation.
+
+### Attributes
+
+| Attribute | Description |
+|---|---|
+| `val` | Most recent value passed to `update` |
+| `avg` | Running mean: `sum / count` |
+| `sum` | Cumulative sum of `val * n` across all updates |
+| `count` | Total number of samples accumulated |
+
+---
+
+### reset
+
+Resets all accumulators to zero.
+
+```python
+def reset(self)
+```
+
+Call `reset()` after logging to start a fresh averaging window.
+
+---
+
+### update
+
+Records a new value, optionally weighted by a sample count.
+
+```python
+def update(self, val, n=1)
+```
+
+<ParamField path="val" type="number" required>
+  The scalar value to record (e.g., a loss value or elapsed time).
+</ParamField>
+
+<ParamField path="n" type="integer" default="1">
+  Number of samples this value represents. `sum` is incremented by `val * n` and `count` by `n`. Use this when `val` is already an average over a batch of size `n`.
+</ParamField>
+
+```python
+val_loss_meter.update(val_loss.item())   # n=1, single sample
+
+# For a pre-averaged batch loss:
+val_loss_meter.update(batch_loss.item(), n=batch_size)
+```
+
+---
+
+## Using metrics in a training loop
+
+The following example mirrors the validation loop in `train.py`:
+
+```python
+from ptsemseg.metrics import runningScore, averageMeter
+
+# Initialise once before training
+running_metrics_val = runningScore(n_classes)
+val_loss_meter = averageMeter()
+
+# --- Validation pass ---
+model.eval()
+running_metrics_val.reset()
+val_loss_meter.reset()
+
+with torch.no_grad():
+    for images_val, labels_val in valloader:
+        images_val = images_val.to(device)
+        labels_val = labels_val.to(device)
+
+        outputs = model(images_val)
+        val_loss = loss_fn(input=outputs, target=labels_val)
+
+        pred = outputs.data.max(1)[1].cpu().numpy()
+        gt   = labels_val.data.cpu().numpy()
+
+        running_metrics_val.update(gt, pred)
+        val_loss_meter.update(val_loss.item())
+
+# Retrieve results
+score, class_iou = running_metrics_val.get_scores()
+
+print("Validation loss:", val_loss_meter.avg)
+
+for k, v in score.items():
+    print(k, v)
+
+for cls_idx, iou in class_iou.items():
+    print(f"Class {cls_idx} IoU: {iou:.4f}")
+
+# Track best model by Mean IoU
+mean_iou = score["Mean IoU : \t"]
+if mean_iou >= best_iou:
+    best_iou = mean_iou
+    # save checkpoint ...
+```
+
+<Tip>
+  Always call `running_metrics_val.reset()` and `val_loss_meter.reset()` at the start of each validation pass to prevent statistics from accumulating across multiple evaluation rounds.
+</Tip>

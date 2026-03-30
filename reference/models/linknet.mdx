@@ -1,0 +1,123 @@
+---
+title: "LinkNet"
+description: "Efficient encoder-decoder network using a ResNet-18-style encoder with linked bypass connections between encoder and decoder blocks."
+---
+
+LinkNet passes encoder feature maps directly into the corresponding decoder blocks rather than concatenating them, keeping the memory overhead low while preserving spatial detail. The encoder follows the ResNet-18 block structure with four residual stages.
+
+**Paper:** [LinkNet: Exploiting Encoder Representations for Efficient Semantic Segmentation](https://arxiv.org/abs/1707.03718) — Chaurasia & Culurciello, 2017
+
+## Architecture
+
+<Steps>
+  <Step title="Initial downsampling">
+    A 7×7 `Conv+BN+ReLU` layer (`convbnrelu1`, stride 2) followed by a 3×3 `MaxPool2d` (stride 2) reduces the input to 1/4 resolution.
+  </Step>
+  <Step title="Encoder">
+    Four residual encoder stages built with `residualBlock` units via `_make_layer()`. Filter widths are divided by `feature_scale`:
+
+    | Stage      | Filters (`feature_scale=4`) | Stride |
+    | ---------- | --------------------------- | ------ |
+    | `encoder1` | 16                          | 1      |
+    | `encoder2` | 32                          | 2      |
+    | `encoder3` | 64                          | 2      |
+    | `encoder4` | 128                         | 2      |
+
+    Each stage has 2 residual blocks (hardcoded `self.layers = [2, 2, 2, 2]`, matching ResNet-18).
+  </Step>
+  <Step title="Decoder">
+    Four `linknetUp` stages mirror the encoder. Each decoder output is added element-wise to the corresponding encoder output (skip addition, not concatenation) before passing to the next decoder stage.
+  </Step>
+  <Step title="Final classifier">
+    Three stages upsample to full resolution:
+    1. `ConvTranspose2d + BN + ReLU` (stride 2)
+    2. `Conv+BN+ReLU` (1×1)
+    3. `Conv2d(→ n_classes, kernel 2, stride 2)`
+  </Step>
+</Steps>
+
+## Constructor signature
+
+```python
+class linknet(
+    feature_scale=4,
+    n_classes=21,
+    is_deconv=True,
+    in_channels=3,
+    is_batchnorm=True,
+)
+```
+
+## Parameters
+
+<ParamField path="feature_scale" type="int" default="4">
+  Divisor applied to the base filter widths `[64, 128, 256, 512]`. A value of `4` produces `[16, 32, 64, 128]`. Decrease to increase model capacity; increase to reduce memory usage.
+</ParamField>
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes. Controls the final `Conv2d` output channels.
+</ParamField>
+
+<ParamField path="is_deconv" type="bool" default="True">
+  When `True`, decoder upsampling uses learned `ConvTranspose2d` layers via `linknetUp`. When `False`, `F.upsample` is used.
+</ParamField>
+
+<ParamField path="in_channels" type="int" default="3">
+  Number of input image channels.
+</ParamField>
+
+<ParamField path="is_batchnorm" type="bool" default="True">
+  When `True`, batch normalization is applied in `conv2DBatchNormRelu` and within the residual encoder blocks.
+</ParamField>
+
+## Config snippet
+
+```yaml
+model:
+  arch: linknet
+  feature_scale: 4
+  in_channels: 3
+  is_deconv: true
+  is_batchnorm: true
+```
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+model = get_model({"arch": "linknet"}, n_classes=21)
+
+# Larger model with smaller feature scale
+model = get_model(
+    {
+        "arch": "linknet",
+        "feature_scale": 2,
+        "in_channels": 3,
+        "is_deconv": True,
+        "is_batchnorm": True,
+    },
+    n_classes=19,
+)
+```
+
+### Directly
+
+```python
+from ptsemseg.models.linknet import linknet
+
+model = linknet(
+    feature_scale=4,
+    n_classes=21,
+    is_deconv=True,
+    in_channels=3,
+    is_batchnorm=True,
+)
+model.cuda().train()
+```
+
+<Note>
+The encoder block count is hardcoded to `[2, 2, 2, 2]` (ResNet-18 depth). LinkNet does not currently support deeper encoder variants such as ResNet-34 or ResNet-50.
+</Note>

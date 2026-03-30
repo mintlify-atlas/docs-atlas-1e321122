@@ -1,0 +1,111 @@
+---
+title: "U-Net"
+description: "Symmetric encoder-decoder network with skip connections for precise semantic segmentation, with optional batch normalization and deconvolution."
+---
+
+U-Net uses a contracting encoder path to capture context and a symmetric expanding decoder path that recovers spatial resolution through skip connections. Each encoder stage is paired with a corresponding decoder stage; the skip connections concatenate encoder feature maps into the decoder, preserving fine-grained spatial detail.
+
+**Paper:** [U-Net: Convolutional Networks for Biomedical Image Segmentation](https://arxiv.org/abs/1505.04597) — Ronneberger, Fischer & Brox, MICCAI 2015
+
+## Architecture
+
+The encoder consists of four `unetConv2` blocks (each is two sequential `Conv2d + BN + ReLU` operations), each followed by `MaxPool2d(2)`. A bottleneck `unetConv2` block bridges the encoder and decoder.
+
+The decoder mirrors the encoder with four `unetUp` stages. Each stage upsamples (via `ConvTranspose2d` when `is_deconv=True`, or `F.upsample` otherwise) and concatenates the corresponding encoder skip feature map before passing through convolution.
+
+Filter widths are derived from the base set `[64, 128, 256, 512, 1024]` divided by `feature_scale`:
+
+| `feature_scale` | Filters                   |
+| --------------- | ------------------------- |
+| `1`             | 64, 128, 256, 512, 1024   |
+| `2`             | 32, 64, 128, 256, 512     |
+| `4` (default)   | 16, 32, 64, 128, 256      |
+
+A final `Conv2d(filters[0] → n_classes, kernel_size=1)` produces per-pixel class scores.
+
+## Constructor signature
+
+```python
+class unet(
+    feature_scale=4,
+    n_classes=21,
+    is_deconv=True,
+    in_channels=3,
+    is_batchnorm=True,
+)
+```
+
+## Parameters
+
+<ParamField path="feature_scale" type="int" default="4">
+  Divisor applied to the base filter widths `[64, 128, 256, 512, 1024]`. Increase to reduce model size and memory usage.
+</ParamField>
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes.
+</ParamField>
+
+<ParamField path="is_deconv" type="bool" default="True">
+  When `True`, the decoder uses `ConvTranspose2d` for learned upsampling. When `False`, it uses bilinear `F.upsample`.
+</ParamField>
+
+<ParamField path="in_channels" type="int" default="3">
+  Number of input image channels. Set to `1` for grayscale inputs.
+</ParamField>
+
+<ParamField path="is_batchnorm" type="bool" default="True">
+  When `True`, each `unetConv2` block includes `BatchNorm2d` after every convolution.
+</ParamField>
+
+## Config snippet
+
+```yaml
+model:
+  arch: unet
+  feature_scale: 4
+  is_deconv: true
+  in_channels: 3
+  is_batchnorm: true
+```
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+# Default config, 21 classes
+model = get_model({"arch": "unet"}, n_classes=21)
+
+# Smaller model for limited GPU memory
+model = get_model(
+    {
+        "arch": "unet",
+        "feature_scale": 8,
+        "is_deconv": True,
+        "in_channels": 3,
+        "is_batchnorm": True,
+    },
+    n_classes=19,
+)
+```
+
+### Directly
+
+```python
+from ptsemseg.models.unet import unet
+
+model = unet(
+    feature_scale=4,
+    n_classes=21,
+    is_deconv=True,
+    in_channels=3,
+    is_batchnorm=True,
+)
+model.cuda().train()
+```
+
+<Tip>
+For single-channel (grayscale) medical images, set `in_channels=1`. For RGB-D inputs, set `in_channels=4`.
+</Tip>

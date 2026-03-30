@@ -1,0 +1,66 @@
+---
+title: "Introduction"
+description: "Semantic segmentation architectures implemented in PyTorch — FCN, U-Net, SegNet, PSPNet, ICNet, LinkNet, and FRRN."
+---
+
+pytorch-semseg is a PyTorch library that mirrors popular semantic segmentation architectures with a unified training and inference pipeline. It provides ready-to-use implementations of seven state-of-the-art models, loaders for seven major datasets, and a fully configurable training system via YAML config files.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Train your first model in minutes with a sample config
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Install dependencies and set up your environment
+  </Card>
+  <Card title="Configuration" icon="sliders" href="/guides/configuration">
+    Learn the YAML config format for models, data, and training
+  </Card>
+  <Card title="Model Reference" icon="brain" href="/reference/models/overview">
+    Explore all supported segmentation architectures
+  </Card>
+</CardGroup>
+
+## What is semantic segmentation?
+
+Semantic segmentation is the task of assigning a class label to every pixel in an image. Unlike object detection, which draws bounding boxes, segmentation produces dense pixel-wise predictions — essential for autonomous driving, medical imaging, and scene understanding.
+
+## Supported architectures
+
+pytorch-semseg implements the following models, each with pretrained weight support where available:
+
+| Model | Paper | Key Features |
+|-------|-------|-------------|
+| **FCN** (8s/16s/32s) | [Long et al., 2015](https://arxiv.org/abs/1411.4038) | Fully convolutional, VGG16 backbone |
+| **U-Net** | [Ronneberger et al., 2015](https://arxiv.org/abs/1505.04597) | Encoder-decoder with skip connections |
+| **SegNet** | [Badrinarayanan et al., 2017](https://arxiv.org/abs/1511.00561) | Max-pooling indices for upsampling |
+| **PSPNet** | [Zhao et al., 2017](https://arxiv.org/abs/1612.01105) | Pyramid pooling module |
+| **ICNet** | [Zhao et al., 2018](https://arxiv.org/pdf/1704.08545.pdf) | Image cascade for real-time inference |
+| **LinkNet** | [Chaurasia & Culurciello, 2017](https://codeac29.github.io/projects/linknet/) | ResNet backends, efficient decoder |
+| **FRRN** | [Pohlen et al., 2017](https://arxiv.org/abs/1611.08323) | Full-resolution residual networks (A & B) |
+
+## Supported datasets
+
+<CardGroup cols={2}>
+  <Card title="Pascal VOC" icon="database" href="/datasets/setup">
+    21-class benchmark, widely used for segmentation evaluation
+  </Card>
+  <Card title="Cityscapes" icon="city" href="/datasets/setup">
+    Urban street scenes, 19 classes, high-resolution images
+  </Card>
+  <Card title="CamVid" icon="video" href="/datasets/setup">
+    Driving video dataset, 11 semantic classes
+  </Card>
+  <Card title="ADE20K / MIT Scene Parsing" icon="image" href="/datasets/setup">
+    150-class indoor/outdoor scene segmentation
+  </Card>
+</CardGroup>
+
+## Key features
+
+- **Unified training pipeline** — one `train.py` script configures everything via YAML
+- **Flexible augmentation** — crop, flip, rotate, scale, color jitter, all composable
+- **Multiple loss functions** — cross entropy, bootstrapped CE, multi-scale CE
+- **LR schedulers** — constant, poly, cosine annealing, multi-step, exponential
+- **TensorBoardX integration** — real-time training curves and metrics
+- **DenseCRF post-processing** — optional CRF refinement at inference time
+- **Checkpoint resume** — save and resume training from any checkpoint

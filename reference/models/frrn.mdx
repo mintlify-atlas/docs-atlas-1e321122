@@ -1,0 +1,133 @@
+---
+title: "FRRN"
+description: "Full Resolution Residual Networks for semantic segmentation, maintaining a full-resolution residual stream alongside a downsampled pooling stream throughout encoding and decoding."
+---
+
+FRRN maintains two parallel feature streams: a full-resolution residual stream (`z`) that preserves spatial detail, and a downsampled pooling stream (`y`) that captures context. Full Resolution Residual Units (FRRUs) connect the two streams at every stage, writing context from the pooling stream back into the residual stream. Two variants, frrnA and frrnB, differ in the depth and scale of their encoder and decoder stages.
+
+**Paper:** [Full-Resolution Residual Networks for Semantic Segmentation in Street Scenes](https://arxiv.org/abs/1611.08323) — Pohlen et al., CVPR 2017
+
+## Architecture
+
+<Steps>
+  <Step title="Initial processing">
+    A single 5×5 `conv+BN+ReLU` layer (`conv1`) with 48 output channels processes the input. Three Residual Units (`RU`) then refine the features before the stream is split.
+  </Step>
+  <Step title="Stream split">
+    A 1×1 convolution (`split_conv`) projects to 32 channels to initialize the full-resolution residual stream `z`. The pooling stream `y` begins at the full 48-channel representation.
+  </Step>
+  <Step title="Encoding FRRUs">
+    Each encoder spec `(n_blocks, channels, scale)` max-pools `y` by 2 before applying `n_blocks` FRRU units at that scale. FRRUs jointly update both `y` and `z`.
+
+    | Variant | Encoder specs (n_blocks, channels, scale)                         |
+    | ------- | ----------------------------------------------------------------- |
+    | frrnA   | (3, 96, 2), (4, 192, 4), (2, 384, 8), (2, 384, 16)              |
+    | frrnB   | (3, 96, 2), (4, 192, 4), (2, 384, 8), (2, 384, 16), (2, 384, 32)|
+  </Step>
+  <Step title="Decoding FRRUs">
+    Each decoder spec bilinearly upsamples `y` by 2 before applying `n_blocks` FRRU units.
+
+    | Variant | Decoder specs (n_blocks, channels, scale)               |
+    | ------- | ------------------------------------------------------- |
+    | frrnA   | (2, 192, 8), (2, 192, 4), (2, 48, 2)                   |
+    | frrnB   | (2, 192, 16), (2, 192, 8), (2, 192, 4), (2, 48, 2)    |
+  </Step>
+  <Step title="Stream merge and output">
+    The upsampled `y` and the residual stream `z` are concatenated, merged with a 1×1 convolution to 48 channels, refined by three more `RU` blocks, and classified with a final 1×1 convolution to `n_classes`.
+  </Step>
+</Steps>
+
+## Variants
+
+| `arch` key | `model_type` | Encoder stages | Decoder stages |
+| ---------- | ------------ | -------------- | -------------- |
+| `frrnA`    | `"A"`        | 4              | 3              |
+| `frrnB`    | `"B"`        | 5              | 4              |
+
+`get_model()` maps both `frrnA` and `frrnB` to the same `frrn` class and passes `model_type` accordingly.
+
+## Constructor signature
+
+```python
+class frrn(n_classes=21, model_type="B", group_norm=False, n_groups=16)
+```
+
+## Parameters
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes. Controls the depth of the final 1×1 classification convolution.
+</ParamField>
+
+<ParamField path="model_type" type="str" default="&quot;B&quot;">
+  Architecture variant. Use `"A"` for frrnA or `"B"` for frrnB. The value selects the encoder and decoder FRRU specs from `frrn_specs_dic`.
+</ParamField>
+
+<ParamField path="group_norm" type="bool" default="False">
+  When `True`, all `conv2DBatchNormRelu` layers are replaced with `conv2DGroupNormRelu`, using Group Normalization instead of Batch Normalization. Useful for small batch sizes.
+</ParamField>
+
+<ParamField path="n_groups" type="int" default="16">
+  Number of groups for Group Normalization. Only used when `group_norm=True`.
+</ParamField>
+
+## Config snippet
+
+```yaml
+# frrnA
+model:
+  arch: frrnA
+  model_type: A
+```
+
+```yaml
+# frrnB with Group Normalization
+model:
+  arch: frrnB
+  model_type: B
+  group_norm: true
+  n_groups: 16
+```
+
+<Note>
+`get_model()` passes `n_classes` as a positional argument for FRRN variants: `model(n_classes, **param_dict)`. All other parameters from your config dict are forwarded as keyword arguments.
+</Note>
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+# frrnA, 21 classes
+model = get_model({"arch": "frrnA", "model_type": "A"}, n_classes=21)
+
+# frrnB with Group Normalization
+model = get_model(
+    {
+        "arch": "frrnB",
+        "model_type": "B",
+        "group_norm": True,
+        "n_groups": 16,
+    },
+    n_classes=19,
+)
+model.cuda().train()
+```
+
+### Directly
+
+```python
+from ptsemseg.models.frrn import frrn
+
+# frrnA
+model = frrn(n_classes=21, model_type="A", group_norm=False, n_groups=16)
+
+# frrnB with Group Normalization
+model = frrn(n_classes=19, model_type="B", group_norm=True, n_groups=16)
+model.cuda().train()
+```
+
+<Tip>
+Use `group_norm=True` when training with small batch sizes (e.g., batch size 1 or 2), where Batch Normalization statistics are unreliable.
+</Tip>

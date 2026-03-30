@@ -1,0 +1,162 @@
+---
+title: 'Loss functions'
+description: 'Reference for the three loss functions available in pytorch-semseg: cross-entropy, multi-scale cross-entropy, and bootstrapped cross-entropy.'
+keywords: ['loss', 'cross entropy', 'bootstrapped', 'multi-scale', 'semantic segmentation']
+---
+
+pytorch-semseg exposes three loss functions for training segmentation models. You select a loss function in the `training.loss` block of your config YAML. If you omit that block, `cross_entropy2d` is used by default.
+
+## Selecting a loss function
+
+```python
+from ptsemseg.loss import get_loss_function
+
+loss_fn = get_loss_function(cfg)
+```
+
+`get_loss_function` reads `cfg["training"]["loss"]` and returns a (possibly partial) callable. All extra keys in the loss block except `name` are forwarded as keyword arguments to the function.
+
+---
+
+## cross_entropy2d
+
+Standard per-pixel cross-entropy loss. Use this as your default choice for single-scale segmentation models such as FCN, SegNet, and DeepLab.
+
+```python
+def cross_entropy2d(input, target, weight=None, size_average=True)
+```
+
+When the spatial dimensions of `input` and `target` do not match, `input` is upsampled to match `target` using bilinear interpolation before the loss is computed. Pixels with label `250` are ignored.
+
+### Parameters
+
+<ParamField path="input" type="torch.Tensor" required>
+  Model output logits of shape `(N, C, H, W)`, where `N` is batch size and `C` is the number of classes.
+</ParamField>
+
+<ParamField path="target" type="torch.Tensor" required>
+  Ground-truth label map of shape `(N, H, W)` with integer class indices. Pixels with value `250` are ignored.
+</ParamField>
+
+<ParamField path="weight" type="torch.Tensor">
+  A 1-D tensor of shape `(C,)` assigning a manual weight to each class. Useful for handling class imbalance. Defaults to `None` (uniform weights).
+</ParamField>
+
+<ParamField path="size_average" type="boolean" default="True">
+  When `True`, the loss is averaged over all non-ignored pixels. When `False`, the loss is summed.
+</ParamField>
+
+### Config
+
+```yaml
+training:
+  loss:
+    name: cross_entropy
+    size_average: true
+```
+
+---
+
+## multi_scale_cross_entropy2d
+
+Weighted sum of cross-entropy losses computed at multiple output scales. Use this with multi-scale architectures such as PSPNet and ICNet that emit auxiliary outputs at intermediate resolutions.
+
+```python
+def multi_scale_cross_entropy2d(input, target, weight=None, size_average=True, scale_weight=None)
+```
+
+When `input` is a plain tensor (not a tuple), this function falls back to `cross_entropy2d` so you can use a single config entry for both single- and multi-scale models.
+
+The default scale weights follow the scheme used in PSPNet (`[1.0, 0.4]`) and ICNet (`[1.0, 0.4, 0.16]`): `scale_weight[i] = 0.4^i`.
+
+<Note>
+  Pass model outputs as a **tuple** of tensors ordered from the finest to the coarsest scale. The length of the tuple determines how many scale weights are generated automatically.
+</Note>
+
+### Parameters
+
+<ParamField path="input" type="tuple[torch.Tensor] | torch.Tensor" required>
+  Either a tuple of tensors `(out_scale_0, out_scale_1, ...)` each of shape `(N, C, H_i, W_i)`, or a single tensor. If a single tensor is passed the function behaves identically to `cross_entropy2d`.
+</ParamField>
+
+<ParamField path="target" type="torch.Tensor" required>
+  Ground-truth label map of shape `(N, H, W)`.
+</ParamField>
+
+<ParamField path="weight" type="torch.Tensor">
+  Per-class weight tensor of shape `(C,)`. Defaults to `None`.
+</ParamField>
+
+<ParamField path="size_average" type="boolean" default="True">
+  Average the loss over non-ignored pixels when `True`, sum when `False`.
+</ParamField>
+
+<ParamField path="scale_weight" type="torch.Tensor">
+  1-D tensor of length equal to the number of input scales. Each element weights the cross-entropy at the corresponding scale. When `None`, weights are computed automatically as `0.4^i`.
+</ParamField>
+
+### Config
+
+```yaml
+training:
+  loss:
+    name: multi_scale_cross_entropy
+    size_average: true
+```
+
+---
+
+## bootstrapped_cross_entropy2d
+
+Cross-entropy loss computed only on the `K` hardest pixels per image. Use this when training on datasets with large easy-background regions where the standard cross-entropy stagnates, or when you want to focus learning on the most uncertain predictions.
+
+```python
+def bootstrapped_cross_entropy2d(input, target, K, weight=None, size_average=True)
+```
+
+The function iterates over each image in the batch independently, selects the `K` pixels with the highest per-pixel cross-entropy, and returns the mean of those top-K losses averaged across the batch.
+
+<Tip>
+  A good starting point for `K` is 512 or 1024. Smaller values force the model to focus on its worst mistakes; larger values approach the behaviour of standard cross-entropy.
+</Tip>
+
+### Parameters
+
+<ParamField path="input" type="torch.Tensor" required>
+  Model output logits of shape `(N, C, H, W)`.
+</ParamField>
+
+<ParamField path="target" type="torch.Tensor" required>
+  Ground-truth label map of shape `(N, H, W)`. Pixels with value `250` are ignored.
+</ParamField>
+
+<ParamField path="K" type="integer" required>
+  Number of hardest pixels to retain per image when computing the loss.
+</ParamField>
+
+<ParamField path="weight" type="torch.Tensor">
+  Per-class weight tensor of shape `(C,)`. Defaults to `None`.
+</ParamField>
+
+<ParamField path="size_average" type="boolean" default="True">
+  Kept for API compatibility. The loss is always averaged over `K` pixels per image and then across the batch.
+</ParamField>
+
+### Config
+
+```yaml
+training:
+  loss:
+    name: bootstrapped_cross_entropy
+    K: 512
+```
+
+---
+
+## Summary
+
+| Config key | Function | Best for |
+|---|---|---|
+| `cross_entropy` | `cross_entropy2d` | Single-scale models, general use |
+| `multi_scale_cross_entropy` | `multi_scale_cross_entropy2d` | PSPNet, ICNet, and other multi-output architectures |
+| `bootstrapped_cross_entropy` | `bootstrapped_cross_entropy2d` | Datasets with large easy regions; hard-example mining |

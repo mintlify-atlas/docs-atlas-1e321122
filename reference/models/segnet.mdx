@@ -1,0 +1,97 @@
+---
+title: "SegNet"
+description: "Encoder-decoder network that reuses max-pooling indices from the encoder for memory-efficient upsampling in the decoder."
+---
+
+SegNet stores the max-pooling indices produced during downsampling and reuses them in the corresponding decoder stage for upsampling, eliminating the need for learned transposed convolutions or skip connection concatenation. This makes the decoder memory-efficient compared to U-Net style architectures.
+
+**Paper:** [SegNet: A Deep Convolutional Encoder-Decoder Architecture for Image Segmentation](https://arxiv.org/abs/1511.00561) — Badrinarayanan, Kendall & Cipolla, TPAMI 2017
+
+## Architecture
+
+The encoder has five downsampling blocks derived from VGG16:
+
+| Block   | Type          | Input → Output channels |
+| ------- | ------------- | ----------------------- |
+| `down1` | `segnetDown2` | `in_channels` → 64      |
+| `down2` | `segnetDown2` | 64 → 128                |
+| `down3` | `segnetDown3` | 128 → 256               |
+| `down4` | `segnetDown3` | 256 → 512               |
+| `down5` | `segnetDown3` | 512 → 512               |
+
+`segnetDown2` contains two Conv+BN+ReLU units followed by `MaxPool2d` with index tracking. `segnetDown3` contains three units.
+
+The decoder mirrors the encoder exactly. Each `segnetUp` block accepts the pooling indices from its paired encoder block and performs index-based unpooling (`MaxUnpool2d`):
+
+| Block  | Type        | Input → Output channels |
+| ------ | ----------- | ----------------------- |
+| `up5`  | `segnetUp3` | 512 → 512               |
+| `up4`  | `segnetUp3` | 512 → 256               |
+| `up3`  | `segnetUp3` | 256 → 128               |
+| `up2`  | `segnetUp2` | 128 → 64                |
+| `up1`  | `segnetUp2` | 64 → `n_classes`        |
+
+## Constructor signature
+
+```python
+class segnet(n_classes=21, in_channels=3, is_unpooling=True)
+```
+
+## Parameters
+
+<ParamField path="n_classes" type="int" default="21">
+  Number of output segmentation classes. Determines the channel depth of the final `up1` decoder block.
+</ParamField>
+
+<ParamField path="in_channels" type="int" default="3">
+  Number of input image channels fed to the first encoder block.
+</ParamField>
+
+<ParamField path="is_unpooling" type="bool" default="True">
+  Passed to each decoder block to control whether index-based `MaxUnpool2d` is used. When `False`, a simpler upsampling strategy is applied.
+</ParamField>
+
+## `init_vgg16_params()`
+
+```python
+model.init_vgg16_params(vgg16)
+```
+
+Copies pretrained VGG16 convolutional weights into the five encoder blocks. The method iterates over the Conv+BN+ReLU units in each block and asserts shape compatibility before copying weights and biases.
+
+`get_model()` calls this automatically when `arch` is `segnet`.
+
+## Config snippet
+
+```yaml
+model:
+  arch: segnet
+  in_channels: 3
+  is_unpooling: true
+```
+
+## Usage examples
+
+### Via `get_model()`
+
+```python
+from ptsemseg.models import get_model
+
+model = get_model({"arch": "segnet"}, n_classes=21)
+```
+
+### Directly
+
+```python
+import torchvision.models as models
+from ptsemseg.models.segnet import segnet
+
+model = segnet(n_classes=21, in_channels=3, is_unpooling=True)
+vgg16 = models.vgg16(pretrained=True)
+model.init_vgg16_params(vgg16)
+model.cuda().train()
+```
+
+<Note>
+`get_model()` always calls `init_vgg16_params()` for SegNet. If you instantiate the class directly without initializing VGG16 weights, the encoder starts from random initialization.
+</Note>

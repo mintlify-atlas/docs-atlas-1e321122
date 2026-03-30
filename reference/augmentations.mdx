@@ -1,0 +1,354 @@
+---
+title: 'Augmentations'
+description: 'Reference for all image augmentation classes in pytorch-semseg and how to configure them in your training YAML.'
+keywords: ['augmentation', 'data augmentation', 'random crop', 'flip', 'rotate', 'color jitter', 'semantic segmentation']
+---
+
+pytorch-semseg applies augmentations jointly to the input image and its segmentation mask so that spatial transforms stay consistent between the two. All augmentation classes accept a PIL `Image` or a NumPy `ndarray`; when a NumPy array is passed, `Compose` converts it internally and converts it back after all augmentations have been applied.
+
+## Configuring augmentations
+
+You declare augmentations in your training YAML under `training.augmentations`. Each key maps to an augmentation class, and its value is passed directly to that class's constructor.
+
+```yaml
+training:
+  augmentations:
+    rcrop: [512, 512]
+    hflip: 0.5
+    rotate: 10
+    gamma: 0.1
+    saturation: 0.1
+```
+
+At runtime, `get_composed_augmentations` reads this dict, instantiates each class, and wraps them in a `Compose` pipeline:
+
+```python
+from ptsemseg.augmentations import get_composed_augmentations
+
+aug_dict = cfg["training"]["augmentations"]
+augmentations = get_composed_augmentations(aug_dict)  # returns Compose or None
+```
+
+<Note>
+  When `training.augmentations` is `null` or absent, `get_composed_augmentations` returns `None` and no augmentations are applied.
+</Note>
+
+---
+
+## Config key ↔ class mapping
+
+| Config key | Class | Constructor argument |
+|---|---|---|
+| `gamma` | `AdjustGamma` | `gamma` — upper bound of uniform range `[1, 1+gamma]` |
+| `hue` | `AdjustHue` | `hue` — half-range of uniform sample `[-hue, hue]` |
+| `brightness` | `AdjustBrightness` | `bf` — half-range of uniform sample `[1-bf, 1+bf]` |
+| `saturation` | `AdjustSaturation` | `saturation` — half-range of uniform sample `[1-sat, 1+sat]` |
+| `contrast` | `AdjustContrast` | `cf` — half-range of uniform sample `[1-cf, 1+cf]` |
+| `rcrop` | `RandomCrop` | `size` — `(h, w)` tuple or single int |
+| `ccrop` | `CenterCrop` | `size` — `(h, w)` tuple or single int |
+| `hflip` | `RandomHorizontallyFlip` | `p` — probability of flipping |
+| `vflip` | `RandomVerticallyFlip` | `p` — probability of flipping |
+| `scale` | `Scale` | `size` — target size for the shorter side |
+| `rsize` | `RandomSized` | `size` — output size after scale + random crop |
+| `rsizecrop` | `RandomSizedCrop` | `size` — output size after random-area crop |
+| `rotate` | `RandomRotate` | `degree` — maximum rotation in degrees |
+| `translate` | `RandomTranslate` | `offset` — `(delta_x, delta_y)` tuple |
+
+---
+
+## Compose
+
+Chains multiple augmentations and applies them sequentially to the image–mask pair.
+
+```python
+class Compose:
+    def __init__(self, augmentations)
+    def __call__(self, img, mask) -> (img, mask)
+```
+
+`Compose` handles the NumPy ↔ PIL conversion automatically. You rarely instantiate it directly — use `get_composed_augmentations` instead.
+
+```python
+from ptsemseg.augmentations.augmentations import (
+    Compose, RandomCrop, RandomHorizontallyFlip, AdjustGamma
+)
+
+pipeline = Compose([
+    RandomCrop(512),
+    RandomHorizontallyFlip(0.5),
+    AdjustGamma(0.1),
+])
+
+aug_img, aug_mask = pipeline(img, mask)
+```
+
+---
+
+## Spatial augmentations
+
+### RandomCrop
+
+Crops a random region of size `(h, w)` from the image and mask. If the image is smaller than the crop size, it is resized up using bilinear interpolation.
+
+```python
+class RandomCrop:
+    def __init__(self, size, padding=0)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    rcrop: [512, 1024]   # [height, width]
+```
+
+Pass a single integer for a square crop:
+```yaml
+    rcrop: 512
+```
+
+### CenterCrop
+
+Crops the central `(h, w)` region from both the image and the mask. Typically used during validation.
+
+```python
+class CenterCrop:
+    def __init__(self, size)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    ccrop: [512, 512]
+```
+
+### Scale
+
+Resizes the shorter side of the image and mask to `size` while preserving the aspect ratio.
+
+```python
+class Scale:
+    def __init__(self, size)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    scale: 512
+```
+
+### FreeScale
+
+Resizes both the image and the mask to an exact `(h, w)` without preserving aspect ratio.
+
+```python
+class FreeScale:
+    def __init__(self, size)   # size: (h, w)
+```
+
+<Note>
+  `FreeScale` is not wired into `key2aug` and cannot be selected from the config YAML. Instantiate it directly when you need exact-dimension resizing.
+</Note>
+
+### RandomSized
+
+Randomly rescales the image and mask by a factor sampled from `[0.5, 2.0]`, then applies `Scale` to the shorter side and takes a `RandomCrop` of the target `size`.
+
+```python
+class RandomSized:
+    def __init__(self, size)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    rsize: 512
+```
+
+### RandomSizedCrop
+
+Samples a random crop area between 45% and 100% of the original image area with a random aspect ratio between 0.5 and 2.0, then resizes the crop to `size × size`. Falls back to `Scale` + `CenterCrop` after 10 failed attempts.
+
+```python
+class RandomSizedCrop:
+    def __init__(self, size)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    rsizecrop: 512
+```
+
+### RandomHorizontallyFlip
+
+Flips the image and mask left-to-right with probability `p`.
+
+```python
+class RandomHorizontallyFlip:
+    def __init__(self, p)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    hflip: 0.5
+```
+
+### RandomVerticallyFlip
+
+Flips the image and mask top-to-bottom with probability `p`.
+
+```python
+class RandomVerticallyFlip:
+    def __init__(self, p)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    vflip: 0.5
+```
+
+### RandomRotate
+
+Rotates both the image and mask by an angle sampled uniformly from `[-degree, degree]`. The image is filled with black (`0, 0, 0`) and the mask is filled with the ignore label `250`.
+
+```python
+class RandomRotate:
+    def __init__(self, degree)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    rotate: 10
+```
+
+### RandomTranslate
+
+Translates the image and mask by a random offset sampled from `[-offset[0], offset[0]]` in x and `[-offset[1], offset[1]]` in y. The image is padded with reflected values; the mask is padded with the ignore label `250`.
+
+```python
+class RandomTranslate:
+    def __init__(self, offset)   # offset: (delta_x, delta_y)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    translate: [50, 50]   # [max_x_pixels, max_y_pixels]
+```
+
+---
+
+## Color augmentations
+
+Color augmentations only modify the image; the mask is returned unchanged.
+
+### AdjustGamma
+
+Applies gamma correction with a factor sampled uniformly from `[1, 1 + gamma]`.
+
+```python
+class AdjustGamma:
+    def __init__(self, gamma)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    gamma: 0.1
+```
+
+### AdjustBrightness
+
+Adjusts brightness by a factor sampled from `[1 - bf, 1 + bf]`.
+
+```python
+class AdjustBrightness:
+    def __init__(self, bf)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    brightness: 0.1
+```
+
+### AdjustSaturation
+
+Adjusts color saturation by a factor sampled from `[1 - saturation, 1 + saturation]`.
+
+```python
+class AdjustSaturation:
+    def __init__(self, saturation)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    saturation: 0.1
+```
+
+### AdjustHue
+
+Shifts the hue by an angle sampled from `[-hue, hue]`. Valid range for `hue` is `[0, 0.5]`.
+
+```python
+class AdjustHue:
+    def __init__(self, hue)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    hue: 0.05
+```
+
+### AdjustContrast
+
+Adjusts contrast by a factor sampled from `[1 - cf, 1 + cf]`.
+
+```python
+class AdjustContrast:
+    def __init__(self, cf)
+```
+
+**Config:**
+```yaml
+training:
+  augmentations:
+    contrast: 0.1
+```
+
+---
+
+## Full augmentation pipeline example
+
+The following config applies a complete augmentation pipeline suitable for Cityscapes training:
+
+```yaml
+training:
+  augmentations:
+    rcrop: [512, 1024]
+    scale: 512
+    hflip: 0.5
+    rotate: 5
+    brightness: 0.1
+    saturation: 0.1
+    contrast: 0.1
+    gamma: 0.1
+```

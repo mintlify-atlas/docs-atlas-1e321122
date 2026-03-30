@@ -1,0 +1,305 @@
+---
+title: 'Configuration'
+description: 'Full reference for the YAML configuration file used by pytorch-semseg for training, validation, and inference.'
+keywords: ['configuration', 'yaml', 'config', 'pytorch-semseg', 'model', 'dataset', 'augmentations', 'optimizer', 'lr schedule']
+---
+
+Every training run is driven by a single YAML configuration file. You pass this file to `train.py` with the `--config` flag, and it controls everything from model architecture to optimizer settings and data augmentations.
+
+## Top-level sections
+
+The configuration file has six top-level sections: `model`, `data`, `training`, `augmentations`, `optimizer`, and `lr_schedule`. The sections below document every key in each section.
+
+---
+
+## `model`
+
+Defines which architecture to instantiate.
+
+<ParamField path="model.arch" type="string" required>
+  The network architecture to train. Must be one of:
+
+  | Value | Description |
+  |---|---|
+  | `fcn8s` | Fully Convolutional Network — 3-stream (FCN-8s) |
+  | `fcn16s` | Fully Convolutional Network — 2-stream (FCN-16s) |
+  | `fcn32s` | Fully Convolutional Network — 1-stream (FCN-32s) |
+  | `unet` | U-Net with optional deconvolution and batchnorm |
+  | `segnet` | SegNet with unpooling using maxpool indices |
+  | `pspnet` | Pyramid Scene Parsing Network |
+  | `icnet` | Image Cascade Network |
+  | `icnetBN` | Image Cascade Network with batchnorm |
+  | `linknet` | LinkNet with multiple ResNet backends |
+  | `frrnA` | Full-Resolution Residual Network — Model A |
+  | `frrnB` | Full-Resolution Residual Network — Model B |
+</ParamField>
+
+---
+
+## `data`
+
+Controls dataset selection, splits, image dimensions, and the path to data on disk.
+
+<ParamField path="data.dataset" type="string" required>
+  Dataset to load. Must be one of:
+
+  | Value | Description |
+  |---|---|
+  | `pascal` | Pascal VOC 2012 |
+  | `camvid` | Cambridge-driving Labeled Video Database |
+  | `ade20k` | ADE20K Scene Understanding |
+  | `mit_sceneparsing_benchmark` | MIT Scene Parsing Benchmark |
+  | `cityscapes` | Cityscapes urban driving dataset |
+  | `nyuv2` | NYU Depth V2 |
+  | `sunrgbd` | SUN RGB-D |
+  | `vistas` | Mapillary Vistas |
+</ParamField>
+
+<ParamField path="data.train_split" type="string" required>
+  The dataset split used for training (e.g., `train`, `train_aug`). The available split names depend on the chosen dataset.
+</ParamField>
+
+<ParamField path="data.val_split" type="string" required>
+  The dataset split used for validation (e.g., `val`). The available split names depend on the chosen dataset.
+</ParamField>
+
+<ParamField path="data.img_rows" type="number | string" required>
+  Input image height in pixels. Pass the string `'same'` to use each image's native height without resizing.
+</ParamField>
+
+<ParamField path="data.img_cols" type="number | string" required>
+  Input image width in pixels. Pass the string `'same'` to use each image's native width without resizing.
+</ParamField>
+
+<ParamField path="data.path" type="string" required>
+  Absolute path to the root directory of the dataset on disk.
+</ParamField>
+
+---
+
+## `training`
+
+Controls the training loop, batch size, logging intervals, loss function, optimizer, learning rate schedule, augmentations, and checkpointing.
+
+<ParamField path="training.train_iters" type="number" required>
+  Total number of gradient update steps to run. Training stops when this iteration count is reached.
+</ParamField>
+
+<ParamField path="training.batch_size" type="number" required>
+  Number of images per batch for both training and validation data loaders.
+</ParamField>
+
+<ParamField path="training.n_workers" type="number" required>
+  Number of CPU worker processes used by the PyTorch `DataLoader` for parallel data loading.
+</ParamField>
+
+<ParamField path="training.print_interval" type="number" required>
+  How often (in iterations) to print and log the training loss. The log entry format is:
+
+  ```
+  Iter [<current>/<total>]  Loss: <loss>  Time/Image: <seconds>
+  ```
+</ParamField>
+
+<ParamField path="training.val_interval" type="number" required>
+  How often (in iterations) to run the full validation loop and compute evaluation metrics. A checkpoint is saved whenever validation finds a new best Mean IoU.
+</ParamField>
+
+<ParamField path="training.resume" type="string">
+  Path to a `.pkl` checkpoint file to resume from. When set, the trainer restores model weights, optimizer state, and scheduler state and continues from the saved iteration. Set to `null` or omit to start from scratch.
+</ParamField>
+
+### `training.loss`
+
+<ParamField path="training.loss.name" type="string" required>
+  Loss function to use during training. Must be one of:
+
+  | Value | Description |
+  |---|---|
+  | `cross_entropy` | Standard 2D cross-entropy loss |
+  | `bootstrapped_cross_entropy` | Cross-entropy computed on the hardest pixels only |
+  | `multi_scale_cross_entropy` | Cross-entropy applied at multiple output scales (used by ICNet) |
+
+  Additional keyword arguments specific to each loss function can be added as sibling keys under `training.loss`.
+</ParamField>
+
+<ParamField path="training.loss.size_average" type="boolean" default="false">
+  Whether to average the loss over all elements in the batch. Applies to `cross_entropy`.
+</ParamField>
+
+### `training.optimizer`
+
+<ParamField path="training.optimizer.name" type="string" required>
+  Optimizer to use. Must be one of:
+
+  | Value | PyTorch class |
+  |---|---|
+  | `sgd` | `torch.optim.SGD` |
+  | `adam` | `torch.optim.Adam` |
+  | `adamax` | `torch.optim.Adamax` |
+  | `asgd` | `torch.optim.ASGD` |
+  | `adadelta` | `torch.optim.Adadelta` |
+  | `adagrad` | `torch.optim.Adagrad` |
+  | `rmsprop` | `torch.optim.RMSprop` |
+
+  Defaults to `sgd` when the key is omitted.
+</ParamField>
+
+<ParamField path="training.optimizer.lr" type="number" required>
+  Base learning rate passed directly to the optimizer constructor.
+</ParamField>
+
+<ParamField path="training.optimizer.weight_decay" type="number">
+  L2 regularization coefficient. Passed directly to the optimizer constructor.
+</ParamField>
+
+<ParamField path="training.optimizer.momentum" type="number">
+  Momentum factor. Applies to `sgd` and `rmsprop`.
+</ParamField>
+
+
+
+### `training.augmentations`
+
+All augmentation keys are optional. Omit the `augmentations` block entirely to disable data augmentation.
+
+<ParamField path="training.augmentations.gamma" type="number">
+  Randomly adjust gamma in the range `[1, 1 + x]`.
+</ParamField>
+
+<ParamField path="training.augmentations.hue" type="number">
+  Randomly adjust hue in the range `[-x, x]`.
+</ParamField>
+
+<ParamField path="training.augmentations.brightness" type="number">
+  Randomly adjust brightness in the range `[1 - x, 1 + x]`.
+</ParamField>
+
+<ParamField path="training.augmentations.saturation" type="number">
+  Randomly adjust saturation in the range `[1 - x, 1 + x]`.
+</ParamField>
+
+<ParamField path="training.augmentations.contrast" type="number">
+  Randomly adjust contrast in the range `[1 - x, 1 + x]`.
+</ParamField>
+
+<ParamField path="training.augmentations.rcrop" type="number[]">
+  Random crop to `[h, w]`. Expects a two-element list.
+</ParamField>
+
+<ParamField path="training.augmentations.translate" type="number[]">
+  Reflective translation by `[dh, dw]`. Expects a two-element list.
+</ParamField>
+
+<ParamField path="training.augmentations.rotate" type="number">
+  Randomly rotate the image between `-d` and `+d` degrees.
+</ParamField>
+
+<ParamField path="training.augmentations.scale" type="number">
+  Resize the shorter side of the image to this pixel value while preserving the aspect ratio.
+</ParamField>
+
+<ParamField path="training.augmentations.ccrop" type="number[]">
+  Center crop to `[h, w]`. Expects a two-element list.
+</ParamField>
+
+<ParamField path="training.augmentations.hflip" type="number">
+  Flip horizontally with probability `p` (a value between `0` and `1`).
+</ParamField>
+
+<ParamField path="training.augmentations.vflip" type="number">
+  Flip vertically with probability `p` (a value between `0` and `1`).
+</ParamField>
+
+### `training.lr_schedule`
+
+<ParamField path="training.lr_schedule.name" type="string">
+  Learning rate schedule to apply after each iteration. Must be one of:
+
+  | Value | Description |
+  |---|---|
+  | `constant_lr` | Holds the learning rate constant throughout training |
+  | `poly_lr` | Polynomial decay: `lr × (1 − iter / max_iter) ^ gamma` |
+  | `multi_step` | PyTorch `MultiStepLR` — drops LR at specified milestones |
+  | `cosine_annealing` | PyTorch `CosineAnnealingLR` |
+  | `exp_lr` | PyTorch `ExponentialLR` |
+
+  Omit the `lr_schedule` block to default to `constant_lr`.
+</ParamField>
+
+<ParamField path="training.lr_schedule.warmup_iters" type="number">
+  When present, wraps the base scheduler in a `WarmUpLR`. Number of iterations over which to ramp up the learning rate from `warmup_factor × base_lr` to `base_lr`.
+</ParamField>
+
+<ParamField path="training.lr_schedule.warmup_mode" type="string" default="linear">
+  Warmup interpolation mode. `'linear'` ramps from `warmup_factor` to `1.0`; `'constant'` holds at `warmup_factor` for the entire warmup period.
+</ParamField>
+
+<ParamField path="training.lr_schedule.warmup_factor" type="number" default="0.2">
+  Scale factor applied to the base learning rate at the very first warmup iteration.
+</ParamField>
+
+---
+
+## Example configs
+
+### FCN-8s on Pascal VOC
+
+The minimal config for training FCN-8s on Pascal VOC using SGD with a fixed learning rate:
+
+```yaml fcn8s_pascal.yml
+model:
+    arch: fcn8s
+data:
+    dataset: pascal
+    train_split: train_aug
+    val_split: val
+    img_rows: 'same'
+    img_cols: 'same'
+    path: /data/VOCdevkit/VOC2012/
+    sbd_path: /data/benchmark_RELEASE/
+training:
+    train_iters: 300000
+    batch_size: 1
+    val_interval: 1000
+    n_workers: 16
+    print_interval: 50
+    optimizer:
+        name: 'sgd'
+        lr: 1.0e-10
+        weight_decay: 0.0005
+        momentum: 0.99
+    loss:
+        name: 'cross_entropy'
+        size_average: False
+    lr_schedule:
+    resume: fcn8s_pascal_best_model.pkl
+```
+
+### FRRN-B on Cityscapes
+
+A config for training FRRN-B on Cityscapes at 512×1024 resolution:
+
+```yaml frrnB_cityscapes.yml
+model:
+    arch: frrnB
+data:
+    dataset: cityscapes
+    train_split: train
+    val_split: val
+    img_rows: 512
+    img_cols: 1024
+    path: /data/cityscapes/
+training:
+    train_iters: 85000
+    batch_size: 2
+    val_interval: 500
+    print_interval: 25
+    optimizer:
+        lr: 1.0e-4
+    resume: frrnB_cityscapes_best_model.pkl
+```
+
+<Tip>
+  Copy the config for your chosen architecture and dataset, update the `data.path` fields to your local dataset location, and set `training.resume` to `null` for a fresh run.
+</Tip>

@@ -1,0 +1,527 @@
+---
+title: 'Dataset setup'
+description: 'Download links, directory structures, and config.yaml snippets for every dataset supported by pytorch-semseg.'
+keywords: ['dataset setup', 'download', 'pascal voc', 'camvid', 'cityscapes', 'ade20k', 'nyuv2', 'sunrgbd', 'mapillary vistas', 'config.yaml']
+---
+
+Follow the steps below for each dataset you want to use. Each section covers where to download the data, what directory layout the loader expects, and the `config.yaml` `data` block you need to set.
+
+<Tabs>
+
+<Tab title="Pascal VOC">
+
+## Pascal VOC
+
+`pascalVOCLoader` — 21 classes (20 object categories + background).
+
+The loader reads the standard VOC 2012 layout and can optionally merge labels from the Berkeley Semantic Boundaries Dataset (SBD) to create the `train_aug` split of 8 829 images.
+
+<Steps>
+
+<Step title="Download Pascal VOC 2012">
+
+Download the development kit and training/validation data from the official site:
+
+```bash
+wget http://host.robots.ox.ac.uk/pascal/VOC/voc2012/VOCtrainval_11-May-2012.tar
+tar -xf VOCtrainval_11-May-2012.tar
+```
+
+This produces a `VOCdevkit/VOC2012/` directory.
+</Step>
+
+<Step title="Download SBD (optional, for train_aug split)">
+
+Download the SBD dataset if you want to use the augmented training split:
+
+```bash
+wget http://www.eecs.berkeley.edu/Research/Projects/CS/vision/grouping/semantic_contours/benchmark.tgz
+tar -xf benchmark.tgz
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader expects the following layout under `path`:
+
+```
+VOCdevkit/VOC2012/
+├── ImageSets/
+│   └── Segmentation/
+│       ├── train.txt
+│       ├── val.txt
+│       └── trainval.txt
+├── JPEGImages/
+│   └── *.jpg
+└── SegmentationClass/
+    └── *.png          # raw annotations
+    # pre_encoded/ is created automatically by the loader
+```
+
+If you use SBD, set `sbd_path` to the extracted benchmark directory (the one that contains a `dataset/` sub-directory).
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: pascal
+  train_split: train_aug
+  val_split: train_aug_val
+  img_rows: 512
+  img_cols: 512
+  path: /path/to/VOCdevkit/VOC2012
+  sbd_path: /path/to/benchmark_RELEASE
+```
+
+<Note>
+`sbd_path` is required whenever you use the `train_aug` or `train_aug_val` splits. The loader pre-encodes SBD `.mat` annotations into PNG label masks on first run and stores them in `SegmentationClass/pre_encoded/`.
+</Note>
+
+Available splits: `train`, `val`, `trainval`, `train_aug`, `train_aug_val`.
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="CamVid">
+
+## CamVid
+
+`camvidLoader` — 12 classes (urban driving scene categories including Sky, Building, Road, Car, Pedestrian, and others).
+
+<Steps>
+
+<Step title="Download CamVid">
+
+Download the dataset from the Cambridge-driving Labeled Video Database:
+
+```bash
+# Dataset homepage: http://mi.eng.cam.ac.uk/research/projects/VideoRec/CamVid/
+wget http://web4.cs.ucl.ac.uk/staff/g.brostow/MotionSegRecData/files/701_StillsRaw_full.zip
+wget http://web4.cs.ucl.ac.uk/staff/g.brostow/MotionSegRecData/data/LabeledApproved_full.zip
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader derives annotation paths by appending `annot` to the split name (e.g., `trainannot/` for `train`). Organise your data as follows under `path`:
+
+```
+CamVid/
+├── train/
+│   └── *.png
+├── trainannot/
+│   └── *.png
+├── val/
+│   └── *.png
+├── valannot/
+│   └── *.png
+├── test/
+│   └── *.png
+└── testannot/
+    └── *.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: camvid
+  train_split: train
+  val_split: val
+  img_rows: 360
+  img_cols: 480
+  path: /path/to/CamVid
+```
+
+Available splits: `train`, `val`, `test`.
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="ADE20K">
+
+## ADE20K
+
+`ADE20KLoader` — 150 classes covering a wide range of indoor and outdoor scenes.
+
+<Steps>
+
+<Step title="Download ADE20K">
+
+Download the dataset from MIT:
+
+```bash
+wget http://groups.csail.mit.edu/vision/datasets/ADE20K/ADE20K_2016_07_26.zip
+unzip ADE20K_2016_07_26.zip
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader looks for `.jpg` images under `images/<split>/` and expects co-located `_seg.png` annotation files in the same directory:
+
+```
+ADE20K_2016_07_26/
+└── images/
+    ├── training/
+    │   ├── a/
+    │   │   ├── abbey/
+    │   │   │   ├── ADE_train_00000001.jpg
+    │   │   │   ├── ADE_train_00000001_seg.png
+    │   │   │   └── ...
+    │   │   └── ...
+    │   └── ...
+    └── validation/
+        └── ...
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: ade20k
+  train_split: training
+  val_split: validation
+  img_rows: 512
+  img_cols: 512
+  path: /path/to/ADE20K_2016_07_26
+```
+
+Available splits: `training`, `validation`.
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="MIT Scene Parsing">
+
+## MIT Scene Parsing Benchmark
+
+`MITSceneParsingBenchmarkLoader` — 151 classes (class index 0 is reserved for "other").
+
+This loader uses the ADEChallengeData2016 archive, which is derived from ADE20K but is structured differently. Do not use `ADE20KLoader` with this data or vice versa.
+
+<Steps>
+
+<Step title="Download ADEChallengeData2016">
+
+```bash
+wget http://data.csail.mit.edu/places/ADEchallenge/ADEChallengeData2016.zip
+unzip ADEChallengeData2016.zip
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader reads images from `images/<split>/` and annotations from `annotations/<split>/`:
+
+```
+ADEChallengeData2016/
+├── images/
+│   ├── training/
+│   │   └── *.jpg
+│   └── validation/
+│       └── *.jpg
+└── annotations/
+    ├── training/
+    │   └── *.png
+    └── validation/
+        └── *.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: mit_sceneparsing_benchmark
+  train_split: training
+  val_split: validation
+  img_rows: 512
+  img_cols: 512
+  path: /path/to/ADEChallengeData2016
+```
+
+Available splits: `training`, `validation`.
+</Step>
+
+</Steps>
+
+<Warning>
+This loader validates that all label values are less than 151. Images with out-of-range annotations raise a `ValueError` during training.
+</Warning>
+
+</Tab>
+
+<Tab title="Cityscapes">
+
+## Cityscapes
+
+`cityscapesLoader` — 19 valid classes (road, sidewalk, building, wall, fence, pole, traffic light, traffic sign, vegetation, terrain, sky, person, rider, car, truck, bus, train, motorcycle, bicycle). Void classes are remapped to index 250.
+
+<Steps>
+
+<Step title="Register and download">
+
+Cityscapes requires a free account. Register and download from the official site:
+
+```
+https://www.cityscapes-dataset.com/downloads/
+```
+
+You need at least `leftImg8bit_trainvaltest.zip` (images) and `gtFine_trainvaltest.zip` (fine annotations).
+
+```bash
+unzip leftImg8bit_trainvaltest.zip
+unzip gtFine_trainvaltest.zip
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader constructs annotation paths from the image path, replacing `leftImg8bit` with `gtFine` and the suffix with `gtFine_labelIds.png`:
+
+```
+cityscapes/
+├── leftImg8bit/
+│   ├── train/
+│   │   └── <city>/
+│   │       └── <city>_<seq>_<frame>_leftImg8bit.png
+│   ├── val/
+│   │   └── <city>/
+│   │       └── *.png
+│   └── test/
+│       └── <city>/
+│           └── *.png
+└── gtFine/
+    ├── train/
+    │   └── <city>/
+    │       └── <city>_<seq>_<frame>_gtFine_labelIds.png
+    ├── val/
+    │   └── <city>/
+    │       └── *.png
+    └── test/
+        └── <city>/
+            └── *.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: cityscapes
+  train_split: train
+  val_split: val
+  img_rows: 512
+  img_cols: 1024
+  path: /path/to/cityscapes
+```
+
+Available splits: `train`, `val`, `test`.
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="NYUDv2">
+
+## NYUDv2
+
+`NYUv2Loader` — 14 classes (13 semantic classes + background), using the 13-class variant provided by Ankur Handa.
+
+<Steps>
+
+<Step title="Download images and labels">
+
+```bash
+# RGB images
+wget http://www.doc.ic.ac.uk/~ahanda/nyu_train_rgb.tgz
+wget http://www.doc.ic.ac.uk/~ahanda/nyu_test_rgb.tgz
+
+# Annotation labels (13-class)
+wget https://github.com/ankurhanda/nyuv2-meta-data/raw/master/train_labels_13/nyuv2_train_class13.tgz
+wget https://github.com/ankurhanda/nyuv2-meta-data/raw/master/test_labels_13/nyuv2_test_class13.tgz
+
+tar -xf nyu_train_rgb.tgz
+tar -xf nyu_test_rgb.tgz
+tar -xf nyuv2_train_class13.tgz
+tar -xf nyuv2_test_class13.tgz
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader reads images from `<split>/` and derives the label path as `<split>_annot/new_nyu_class13_<NNNN>.png`, where `<NNNN>` is the zero-padded frame number extracted from the image filename:
+
+```
+NYUv2/
+├── train/
+│   └── *.png          # e.g. img_0001.png
+├── train_annot/
+│   └── new_nyu_class13_0001.png
+├── test/
+│   └── *.png
+└── test_annot/
+    └── new_nyu_class13_0001.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: nyuv2
+  train_split: training
+  val_split: val
+  img_rows: 480
+  img_cols: 640
+  path: /path/to/NYUv2
+```
+
+<Note>
+The loader maps the split names: `training` → `train` folder, `val` → `test` folder. Use `training` and `val` in your config even though the directories on disk are named `train` and `test`.
+</Note>
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="SUN-RGBD">
+
+## SUN-RGBD
+
+`SUNRGBDLoader` — 38 classes of indoor scenes.
+
+<Steps>
+
+<Step title="Download images and labels">
+
+```bash
+# RGB images
+wget http://www.doc.ic.ac.uk/~ahanda/SUNRGBD-train_images.tgz
+wget http://www.doc.ic.ac.uk/~ahanda/SUNRGBD-test_images.tgz
+
+# Annotations
+wget https://github.com/ankurhanda/sunrgbd-meta-data/raw/master/sunrgbd_train_test_labels.tar.gz
+
+tar -xf SUNRGBD-train_images.tgz
+tar -xf SUNRGBD-test_images.tgz
+tar -xf sunrgbd_train_test_labels.tar.gz
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader reads images from `<split>/` and annotations from `annotations/<split>/`, sorted and paired by index:
+
+```
+SUNRGBD/
+├── train/
+│   └── *.jpg
+├── test/
+│   └── *.jpg
+└── annotations/
+    ├── train/
+    │   └── *.png
+    └── test/
+        └── *.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: sunrgbd
+  train_split: training
+  val_split: val
+  img_rows: 480
+  img_cols: 640
+  path: /path/to/SUNRGBD
+```
+
+<Note>
+Like the NYUDv2 loader, `SUNRGBDLoader` maps `training` → `train` and `val` → `test` internally.
+</Note>
+</Step>
+
+</Steps>
+
+</Tab>
+
+<Tab title="Mapillary Vistas">
+
+## Mapillary Vistas
+
+`mapillaryVistasLoader` — 65 classes defined in a dataset-bundled `config.json`. Class index 65 is remapped to the ignore index (250) during loading.
+
+<Steps>
+
+<Step title="Register and download">
+
+Mapillary Vistas requires acceptance of the dataset license. Register and download from:
+
+```
+https://www.mapillary.com/dataset/vistas
+```
+</Step>
+
+<Step title="Verify the directory structure">
+
+The loader reads images from `<split>/images/` and labels from `<split>/labels/`. It also parses `config.json` at the dataset root to obtain class names and colors:
+
+```
+vistas/
+├── config.json
+├── training/
+│   ├── images/
+│   │   └── *.jpg
+│   └── labels/
+│       └── *.png
+└── validation/
+    ├── images/
+    │   └── *.jpg
+    └── labels/
+        └── *.png
+```
+</Step>
+
+<Step title="Configure config.yaml">
+
+```yaml
+data:
+  dataset: vistas
+  train_split: training
+  val_split: validation
+  img_rows: 640
+  img_cols: 1280
+  path: /path/to/vistas
+```
+
+Available splits: `training`, `validation`.
+</Step>
+
+</Steps>
+
+<Tip>
+The number of classes and their names are read at runtime from `config.json` in your dataset root. If Mapillary releases an updated version of the dataset with additional labels, update `config.json` and adjust `n_classes` in your model configuration accordingly.
+</Tip>
+
+</Tab>
+
+</Tabs>
+
+## Next steps
+
+Return to the [Datasets overview](/datasets/overview) for a comparison table, or proceed to configuring your model and training loop.

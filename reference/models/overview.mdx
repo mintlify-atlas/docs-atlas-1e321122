@@ -1,0 +1,88 @@
+---
+title: "Models overview"
+description: "Load and configure any supported semantic segmentation model through a unified get_model() API."
+---
+
+pytorch-semseg exposes every architecture through a single factory function, `get_model()`. You pass a config dictionary and a class count; the function instantiates the correct class, applies any required weight initialization, and returns a ready-to-train `nn.Module`.
+
+## `get_model()` signature
+
+```python
+def get_model(model_dict: dict, n_classes: int, version=None) -> nn.Module
+```
+
+| Parameter    | Type   | Description                                                                      |
+| ------------ | ------ | -------------------------------------------------------------------------------- |
+| `model_dict` | `dict` | Must contain an `"arch"` key. All other keys are forwarded as constructor kwargs. |
+| `n_classes`  | `int`  | Number of output segmentation classes.                                           |
+| `version`    | `any`  | Reserved for future versioning; pass `None` in normal usage.                     |
+
+<Note>
+For FCN variants and SegNet, `get_model()` automatically downloads pretrained VGG16 weights via `torchvision.models.vgg16(pretrained=True)` and calls `model.init_vgg16_params()`. Ensure you have network access on first run.
+</Note>
+
+## Usage example
+
+```python
+from ptsemseg.models import get_model
+
+model_dict = {"arch": "fcn8s"}
+model = get_model(model_dict, n_classes=21)
+model.cuda()
+model.train()
+```
+
+You can forward extra constructor arguments through `model_dict`:
+
+```python
+model_dict = {
+    "arch": "unet",
+    "feature_scale": 4,
+    "is_deconv": True,
+    "in_channels": 3,
+    "is_batchnorm": True,
+}
+model = get_model(model_dict, n_classes=19)
+```
+
+## Supported models
+
+| `arch` key   | Class      | Variants               | Paper                                                              |
+| ------------ | ---------- | ---------------------- | ------------------------------------------------------------------ |
+| `fcn8s`      | `fcn8s`    | fcn8s, fcn16s, fcn32s  | [Long et al., 2015](https://arxiv.org/abs/1411.4038)               |
+| `fcn16s`     | `fcn16s`   | fcn8s, fcn16s, fcn32s  | [Long et al., 2015](https://arxiv.org/abs/1411.4038)               |
+| `fcn32s`     | `fcn32s`   | fcn8s, fcn16s, fcn32s  | [Long et al., 2015](https://arxiv.org/abs/1411.4038)               |
+| `unet`       | `unet`     | —                      | [Ronneberger et al., 2015](https://arxiv.org/abs/1505.04597)       |
+| `segnet`     | `segnet`   | —                      | [Badrinarayanan et al., 2017](https://arxiv.org/abs/1511.00561)    |
+| `pspnet`     | `pspnet`   | pascal, cityscapes, ade20k | [Zhao et al., 2017](https://arxiv.org/abs/1612.01105)          |
+| `icnet`      | `icnet`    | icnet, icnetBN         | [Zhao et al., 2017](https://arxiv.org/abs/1704.08545)              |
+| `icnetBN`    | `icnet`    | icnet, icnetBN         | [Zhao et al., 2017](https://arxiv.org/abs/1704.08545)              |
+| `linknet`    | `linknet`  | —                      | [Chaurasia & Culurciello, 2017](https://arxiv.org/abs/1707.03718)  |
+| `frrnA`      | `frrn`     | frrnA, frrnB           | [Pohlen et al., 2017](https://arxiv.org/abs/1611.08323)            |
+| `frrnB`      | `frrn`     | frrnA, frrnB           | [Pohlen et al., 2017](https://arxiv.org/abs/1611.08323)            |
+
+## Model pages
+
+<CardGroup cols={2}>
+  <Card title="FCN" icon="layer-group" href="/reference/models/fcn">
+    Fully convolutional networks — fcn8s, fcn16s, and fcn32s variants with VGG16 backbone
+  </Card>
+  <Card title="U-Net" icon="arrows-to-circle" href="/reference/models/unet">
+    Symmetric encoder-decoder with skip connections
+  </Card>
+  <Card title="SegNet" icon="table-cells" href="/reference/models/segnet">
+    VGG16-backed encoder with max-pooling index unpooling
+  </Card>
+  <Card title="PSPNet" icon="chart-pie" href="/reference/models/pspnet">
+    Pyramid scene parsing with dilated ResNet backbone
+  </Card>
+  <Card title="ICNet" icon="gauge-high" href="/reference/models/icnet">
+    Image cascade network designed for real-time inference
+  </Card>
+  <Card title="LinkNet" icon="link" href="/reference/models/linknet">
+    ResNet-18-backed encoder with linked decoder blocks
+  </Card>
+  <Card title="FRRN" icon="code-branch" href="/reference/models/frrn">
+    Full resolution residual networks — frrnA and frrnB variants
+  </Card>
+</CardGroup>

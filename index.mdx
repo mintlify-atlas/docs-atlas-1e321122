@@ -1,97 +1,63 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "pytorch-semseg"
+description: "Semantic segmentation architectures implemented in PyTorch — train, validate, and run inference with FCN, U-Net, SegNet, PSPNet, ICNet, LinkNet, and FRRN."
 ---
 
-## Setting up
+pytorch-semseg provides production-ready implementations of seven semantic segmentation architectures with a unified YAML-driven training pipeline. Get from raw dataset to trained model in a single command.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install dependencies and set up your PyTorch environment
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Train FCN8s on Pascal VOC in minutes
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Model Reference" icon="brain" href="/reference/models/overview">
+    FCN, U-Net, SegNet, PSPNet, ICNet, LinkNet, FRRN
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Configuration Guide" icon="sliders" href="/guides/configuration">
+    Full YAML config reference for training, data, and augmentations
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Get started in 3 steps
 
-Everything you need to create world-class documentation.
+<Steps>
+  <Step title="Install dependencies">
+    ```bash
+    pip install -r requirements.txt
+    ```
+  </Step>
+  <Step title="Prepare your config">
+    Create a YAML config file specifying your model architecture, dataset path, and training hyperparameters. See the [configuration guide](/guides/configuration) for the full schema.
+  </Step>
+  <Step title="Train your model">
+    ```bash
+    python train.py --config configs/fcn8s_pascal.yml
+    ```
+    Training logs, checkpoints, and TensorBoard events are saved automatically.
+  </Step>
+</Steps>
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+## Supported architectures
 
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="FCN (8s / 16s / 32s)" icon="layer-group" href="/reference/models/fcn">
+    Fully convolutional networks with VGG16 backbone and multi-stride variants
+  </Card>
+  <Card title="U-Net" icon="arrows-to-circle" href="/reference/models/unet">
+    Encoder-decoder with skip connections and optional batchnorm
+  </Card>
+  <Card title="SegNet" icon="table-cells" href="/reference/models/segnet">
+    Pooling-index-based unpooling for pixel-wise labeling
+  </Card>
+  <Card title="PSPNet" icon="chart-pie" href="/reference/models/pspnet">
+    Pyramid pooling module with pretrained model support
+  </Card>
+  <Card title="ICNet" icon="gauge-high" href="/reference/models/icnet">
+    Image cascade network for real-time segmentation
+  </Card>
+  <Card title="LinkNet" icon="link" href="/reference/models/linknet">
+    ResNet-backed encoder with efficient linked decoder
+  </Card>
+</CardGroup>

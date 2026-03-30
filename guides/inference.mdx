@@ -1,0 +1,159 @@
+---
+title: 'Inference'
+description: 'How to run semantic segmentation on custom images using a trained model, with optional DenseCRF post-processing.'
+keywords: ['inference', 'test.py', 'segmentation', 'DenseCRF', 'dcrf', 'pytorch-semseg', 'prediction', 'segmap']
+---
+
+## Overview
+
+`test.py` runs a trained model on a single image and saves the colorized segmentation map to disk. It supports optional DenseCRF post-processing to sharpen boundaries and reduce label noise near object edges.
+
+## Inference command
+
+```bash
+python test.py \
+    --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl \
+    --dataset cityscapes \
+    --img_path /data/images/street.png \
+    --out_path /data/output/street_seg.png
+```
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--model_path` | `fcn8s_pascal_1_26.pkl` | Path to the saved `.pkl` checkpoint |
+| `--dataset` | `pascal` | Dataset name used to select the correct loader, class list, and colormap |
+| `--img_path` | `None` | Path to the input image |
+| `--out_path` | `None` | Path where the output segmentation map will be saved |
+| `--dcrf` / `--no-dcrf` | disabled | Apply DenseCRF post-processing to the predicted mask |
+| `--img_norm` / `--no-img_norm` | enabled | Normalize input pixel values to the range `[0, 1]` |
+
+<Warning>
+  The `--dataset` flag must match the dataset the model was trained on. The loader derives the class count, mean subtraction values, image size, and decode colormap from this argument. Mismatching dataset and model will produce incorrect results.
+</Warning>
+
+## Inference workflow
+
+<Steps>
+  <Step title="Locate your checkpoint">
+    Training saves the best model to:
+
+    ```
+    runs/<config_name>/<run_id>/<arch>_<dataset>_best_model.pkl
+    ```
+
+    The model architecture is inferred from the filename prefix (the characters before the first underscore), so keep the original filename intact.
+  </Step>
+
+  <Step title="Run inference on an image">
+    Pass the checkpoint, dataset name, input image, and desired output path:
+
+    ```bash
+    python test.py \
+        --model_path runs/fcn8s_pascal/91042/fcn8s_pascal_best_model.pkl \
+        --dataset pascal \
+        --img_path /data/images/horse.jpg \
+        --out_path /data/output/horse_seg.png
+    ```
+
+    The script prints the detected classes and confirms the output path:
+
+    ```
+    Read Input Image from : /data/images/horse.jpg
+    Classes found:  [ 0  1 13]
+    Segmentation Mask Saved at: /data/output/horse_seg.png
+    ```
+
+    The output is a colorized PNG image where each pixel is painted with the class color defined by the dataset's colormap.
+  </Step>
+
+  <Step title="Understand image preprocessing">
+    Before the image is fed to the model, `test.py` applies the same preprocessing pipeline used during training:
+
+    1. Reads the image with `scipy.misc.imread`.
+    2. Resizes to the loader's expected input dimensions using bicubic interpolation.
+    3. Reverses the channel order from RGB to BGR.
+    4. Subtracts the dataset mean from each channel.
+    5. Normalizes pixel values to `[0, 1]` (unless `--no-img_norm` is set).
+    6. Transposes from `HWC` to `CHW` and adds a batch dimension.
+
+    For `pspnet`, `icnet`, and `icnetBN`, the image is resized so that both dimensions are odd numbers, which is required by those architectures' pooling operations. The final prediction is then resized back to the original image dimensions using nearest-neighbor interpolation.
+  </Step>
+
+  <Step title="Enable DenseCRF post-processing">
+    DenseCRF refines the raw network output by enforcing color-consistent label assignments. It tends to sharpen object boundaries and remove small isolated mispredictions.
+
+    Install the dependency first:
+
+    ```bash
+    pip install pydensecrf
+    ```
+
+    Then add `--dcrf` to your command:
+
+    ```bash
+    python test.py \
+        --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl \
+        --dataset cityscapes \
+        --img_path /data/images/street.png \
+        --out_path /data/output/street_seg.png \
+        --dcrf
+    ```
+
+    When `--dcrf` is active, the script:
+
+    1. Takes the raw softmax outputs from the model.
+    2. Converts them to unary potentials (`-log(softmax)`).
+    3. Constructs a `DenseCRF2D` object and adds a pairwise bilateral energy term with `sxy=5, srgb=3, compat=1`.
+    4. Runs 50 mean-field inference iterations.
+    5. Saves the CRF-refined mask as a separate file alongside the standard output:
+
+    The CRF output is saved at `<out_path_without_extension>_drf.png`. For example, if `--out_path` is `/data/output/street_seg.png`, the DenseCRF result is saved at `/data/output/street_seg_drf.png`.
+
+    ```
+    Dense CRF Processed Mask Saved at: /data/output/street_seg_drf.png
+    Segmentation Mask Saved at: /data/output/street_seg.png
+    ```
+
+    <Note>
+      Both the standard segmentation map and the DenseCRF-refined map are always saved when `--dcrf` is active.
+    </Note>
+
+    <Tip>
+      DenseCRF is most effective for models trained on datasets with fine-grained boundaries, such as Cityscapes. For coarser segmentation tasks, the improvement may be marginal and the extra computation cost (50 CRF iterations) may not be worthwhile.
+    </Tip>
+  </Step>
+</Steps>
+
+## Example commands
+
+<CodeGroup>
+
+```bash Pascal VOC
+python test.py \
+    --model_path runs/fcn8s_pascal/91042/fcn8s_pascal_best_model.pkl \
+    --dataset pascal \
+    --img_path /data/images/dog.jpg \
+    --out_path /data/output/dog_seg.png
+```
+
+```bash Cityscapes with DenseCRF
+python test.py \
+    --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl \
+    --dataset cityscapes \
+    --img_path /data/images/street.png \
+    --out_path /data/output/street_seg.png \
+    --dcrf
+```
+
+```bash CamVid without normalization
+python test.py \
+    --model_path runs/segnet_camvid/11203/segnet_camvid_best_model.pkl \
+    --dataset camvid \
+    --img_path /data/images/scene.png \
+    --out_path /data/output/scene_seg.png \
+    --no-img_norm
+```
+
+</CodeGroup>

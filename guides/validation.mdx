@@ -1,0 +1,140 @@
+---
+title: 'Validation'
+description: 'How to evaluate a trained model on a validation split, interpret segmentation metrics, and measure inference throughput.'
+keywords: ['validation', 'validate.py', 'metrics', 'IoU', 'mean IoU', 'accuracy', 'pytorch-semseg', 'eval flip']
+---
+
+## Overview
+
+`validate.py` loads a saved model checkpoint and evaluates it against a dataset's validation split. It computes standard semantic segmentation metrics using a confusion-matrix accumulator, and optionally averages predictions over the original and horizontally-flipped images for a small accuracy boost. You can also measure per-batch inference throughput.
+
+## Validation command
+
+```bash
+python validate.py \
+    --config configs/frrnB_cityscapes.yml \
+    --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl
+```
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--config` | `configs/fcn8s_pascal.yml` | Path to the YAML configuration file used during training |
+| `--model_path` | `fcn8s_pascal_1_26.pkl` | Path to the saved `.pkl` checkpoint |
+| `--eval_flip` / `--no-eval_flip` | enabled | Average predictions over original and horizontally-flipped images |
+| `--measure_time` / `--no-measure_time` | enabled | Print per-batch inference speed in frames per second |
+
+<Note>
+  The config file tells `validate.py` which dataset and split to load, the image dimensions, and the model architecture. Use the same config file you passed to `train.py`.
+</Note>
+
+## Validation workflow
+
+<Steps>
+  <Step title="Choose your checkpoint and config">
+    Identify the checkpoint file saved by training. Its path follows the pattern:
+
+    ```
+    runs/<config_name>/<run_id>/<arch>_<dataset>_best_model.pkl
+    ```
+
+    Ensure the `--config` file you pass matches the architecture and dataset used during training.
+  </Step>
+
+  <Step title="Run validation">
+    Basic validation with flip augmentation and timing enabled (both are on by default):
+
+    ```bash
+    python validate.py \
+        --config configs/frrnB_cityscapes.yml \
+        --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl
+    ```
+
+    To disable flip augmentation:
+
+    ```bash
+    python validate.py \
+        --config configs/frrnB_cityscapes.yml \
+        --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl \
+        --no-eval_flip
+    ```
+
+    To disable timing output:
+
+    ```bash
+    python validate.py \
+        --config configs/frrnB_cityscapes.yml \
+        --model_path runs/frrnB_cityscapes/42731/frrnB_cityscapes_best_model.pkl \
+        --no-measure_time
+    ```
+  </Step>
+
+  <Step title="Understand flip evaluation">
+    When `--eval_flip` is active, `validate.py` runs two forward passes per batch:
+
+    1. A pass on the original images.
+    2. A pass on the horizontally-flipped images.
+
+    It then flips the second set of predictions back and averages the two softmax output tensors pixel-by-pixel before taking the argmax. This test-time augmentation generally improves Mean IoU by 0.5–1.5 points at the cost of doubling inference time.
+  </Step>
+
+  <Step title="Read timing output">
+    When `--measure_time` is active, each batch prints its throughput immediately after inference:
+
+    ```
+    Inference time (iter     1): 12.34521 fps
+    Inference time (iter     2): 13.01204 fps
+    Inference time (iter     3): 12.89347 fps
+    ```
+
+    FPS is computed as `batch_size / elapsed_seconds` using Python's `timeit.default_timer` for high-resolution wall-clock measurement.
+
+    <Note>
+      cudnn benchmark mode (`torch.backends.cudnn.benchmark = True`) is enabled in `validate.py`, which lets cuDNN auto-tune convolution algorithms for your input sizes. This can substantially increase throughput after the first few iterations warm up the cache.
+    </Note>
+  </Step>
+
+  <Step title="Interpret evaluation metrics">
+    After iterating over the full validation split, `validate.py` prints aggregate metrics followed by per-class IoU:
+
+    ```
+    Overall Acc:      0.9341
+    Mean Acc:         0.8127
+    FreqW Acc:        0.8803
+    Mean IoU:         0.7214
+    0       0.9512
+    1       0.8834
+    2       0.7601
+    ...
+    ```
+
+    The metrics are defined as follows:
+
+    | Metric | Description |
+    |---|---|
+    | **Overall Acc** | Fraction of all pixels correctly classified across the entire validation set |
+    | **Mean Acc** | Mean of per-class pixel accuracy — each class contributes equally regardless of how often it appears |
+    | **FreqW Acc** | Frequency-weighted accuracy — each class's accuracy weighted by its pixel frequency |
+    | **Mean IoU** | Mean Intersection-over-Union across all classes — the standard benchmark metric for semantic segmentation |
+    | **Per-class IoU** | IoU for each individual class, printed as `<class_id>  <iou_value>` |
+  </Step>
+</Steps>
+
+## How metrics are computed
+
+`validate.py` uses the `runningScore` class from `ptsemseg.metrics` to accumulate a confusion matrix over the entire validation set before computing any metrics.
+
+The confusion matrix `C` is an `n_classes × n_classes` matrix where `C[i, j]` is the number of pixels belonging to ground-truth class `i` that were predicted as class `j`. All aggregate metrics are derived from this matrix:
+
+- **True positives** for class `k`: `C[k, k]`
+- **False positives** for class `k`: `sum(C[:, k]) - C[k, k]`
+- **False negatives** for class `k`: `sum(C[k, :]) - C[k, k]`
+
+IoU for class `k` is then:
+
+```
+IoU_k = C[k, k] / (sum(C[k, :]) + sum(C[:, k]) - C[k, k])
+```
+
+Accumulating the full confusion matrix before computing metrics ensures that scores are consistent with standard benchmarks like the Pascal VOC and Cityscapes evaluation servers.

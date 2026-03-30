@@ -1,0 +1,93 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "pytorch-semseg",
+  "projectDescription": "A PyTorch library implementing popular semantic segmentation architectures (FCN, U-Net, SegNet, PSPNet, ICNet, LinkNet, FRRN) with support for multiple datasets, configurable training pipelines, and evaluation metrics.",
+  "theme": "palm",
+  "primaryColor": "#040404",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Training & Inference",
+            "pages": [
+              "guides/configuration",
+              "guides/training",
+              "guides/validation",
+              "guides/inference"
+            ]
+          },
+          {
+            "group": "Datasets",
+            "pages": [
+              "datasets/overview",
+              "datasets/setup"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Models",
+            "pages": [
+              "reference/models/overview",
+              "reference/models/fcn",
+              "reference/models/unet",
+              "reference/models/segnet",
+              "reference/models/pspnet",
+              "reference/models/icnet",
+              "reference/models/linknet",
+              "reference/models/frrn"
+            ]
+          },
+          {
+            "group": "Components",
+            "pages": [
+              "reference/loss-functions",
+              "reference/augmentations",
+              "reference/optimizers-schedulers",
+              "reference/metrics"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "7 semantic segmentation architectures: FCN (8s/16s/32s), U-Net, SegNet, PSPNet, ICNet, LinkNet, FRRN (A/B)",
+    "Support for 7+ datasets: Pascal VOC, Cityscapes, CamVid, ADE20K, NYUDv2, SUN-RGBD, MIT Scene Parsing Benchmark",
+    "YAML-based configuration system for models, data, training, augmentations, optimizers, and LR schedulers",
+    "Multiple loss functions: cross entropy, bootstrapped cross entropy, multi-scale cross entropy",
+    "Rich data augmentation pipeline: crop, flip, rotate, scale, color jitter",
+    "Multiple LR schedulers: constant, poly, cosine annealing, multi-step, exponential",
+    "TensorBoardX integration for training visualization",
+    "DenseCRF post-processing support for inference",
+    "Evaluation metrics: mean IoU, pixel accuracy, frequency-weighted accuracy"
+  ],
+  "publicApiSurface": [
+    "get_model(model_dict, n_classes, version=None)",
+    "get_loss_function(cfg)",
+    "get_loader(dataset_name)",
+    "get_composed_augmentations(augmentations_dict)",
+    "get_scheduler(optimizer, scheduler_dict)",
+    "get_optimizer(cfg)",
+    "runningScore(n_classes)",
+    "averageMeter()",
+    "train.py --config <config.yml>",
+    "validate.py --config <config.yml> --model_path <path> [--eval_flip] [--measure_time]",
+    "test.py --model_path <path> --dataset <name> --img_path <path> --out_path <path> [--dcrf]"
+  ]
+}
